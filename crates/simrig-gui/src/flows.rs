@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use simrig_host::{PluginLocation, PluginState, Target};
+use simrig_host::{DriverStatus, PluginLocation, PluginState, Target};
 use simrig_model::{Bus, ComponentKind, ProcedureDescriptor};
 
 use crate::app::App;
@@ -76,6 +76,14 @@ fn needs_driver(plugin: &PluginView) -> bool {
             .is_some_and(|s| s.installed || s.provided_by_system)
 }
 
+/// Installing the plugin's driver only gives access to its devices: the kernel drives them already.
+fn needs_only_access(plugin: &PluginView) -> bool {
+    plugin
+        .driver
+        .as_ref()
+        .is_some_and(DriverStatus::needs_only_access)
+}
+
 fn kinds_text(snapshot: &Snapshot, plugin: &str, device: &str) -> String {
     let mut kinds: Vec<ComponentKind> = snapshot
         .components
@@ -111,7 +119,9 @@ impl App {
                     Bus::Usb { vid, pid, .. } => format!("usb:{vid:04x}:{pid:04x}"),
                     Bus::Virtual => String::new(),
                 };
-                let (state, detail) = if needs_driver(plugin) {
+                let (state, detail) = if needs_only_access(plugin) {
+                    ("access", format!("{} plugin · needs access", plugin.name))
+                } else if needs_driver(plugin) {
                     ("driver", format!("{} plugin · needs a driver", plugin.name))
                 } else if !set_up {
                     ("setup", format!("{} plugin · to set up", plugin.name))
@@ -270,6 +280,7 @@ impl App {
                     .unwrap_or_default()
                     .into(),
             );
+            rig.set_add_only_access(plugin.as_ref().is_some_and(needs_only_access));
             rig.set_add_privileged(
                 plugin
                     .as_ref()
@@ -623,6 +634,7 @@ impl App {
                     }
                     Some(s) if s.needs_reboot => ("Driver needs a restart", "reboot", "warning"),
                     Some(s) if s.installed => ("Driver installed", "installed", "success"),
+                    Some(s) if s.needs_only_access() => ("Needs access", "access", "warning"),
                     _ => ("Driver not installed", "missing", "warning"),
                 };
                 // The driver's version says what runs: the one recorded at install while an
@@ -940,15 +952,17 @@ impl App {
             rig.set_system(ModelRc::new(VecModel::from(checks)));
         }
         let found = self.found(false);
-        let missing: BTreeSet<String> = self
+        let missing: Vec<&PluginView> = self
             .snapshot
             .plugins
             .iter()
             .filter(|p| needs_driver(p) && !p.devices.is_empty())
-            .map(|p| p.id.clone())
             .collect();
         rig.set_first_found(ModelRc::new(VecModel::from(found)));
         rig.set_drivers_missing(missing.len() as i32);
+        rig.set_only_access_missing(
+            !missing.is_empty() && missing.iter().all(|p| needs_only_access(p)),
+        );
         rig.set_first_busy(!self.flows.first_installing.is_empty());
     }
 

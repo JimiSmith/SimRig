@@ -186,7 +186,7 @@ export struct FoundDevice {
     key: string,
     name: string,
     detail: string,
-    /// ready, driver, generic, unknown
+    /// ready, driver, access, generic, unknown
     state: string,
     plugin: string,
     /// The id its plugin knows it by, once attached.
@@ -234,7 +234,7 @@ export struct PluginRow {
     description: string,
     has-driver: bool,
     driver-text: string,
-    /// installed, missing, reboot, system
+    /// installed, missing, access, reboot, system
     driver-state: string,
     driver-tone: string,
     privileged: bool,
@@ -346,6 +346,8 @@ export global Rig {
     /// What the driver's status hook says installing does (a driver already there, what is
     /// built); empty for the generic line.
     in property <string> add-driver-note;
+    /// The kernel drives the device already: installing only gives access to it.
+    in property <bool> add-only-access;
     in property <bool> add-busy;
     in property <string> add-error;
     in property <[Device]> add-done;
@@ -363,6 +365,8 @@ export global Rig {
     in property <[ExcludedRow]> composition;
     in property <[UsbRow]> usb-devices;
     in property <int> drivers-missing;
+    /// Every driver missing only gives access to its devices.
+    in property <bool> only-access-missing;
     /// Installed drivers with an update: a dot on Plugins.
     in property <int> drivers-outdated;
     in property <int> theme-index;

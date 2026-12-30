@@ -220,6 +220,8 @@ struct Dirty {
     rig: bool,
     /// Driver states are read by running hooks: only after driver or plugin changes.
     drivers: bool,
+    /// Plugins whose devices changed: what their driver says can depend on them.
+    plugin_drivers: BTreeSet<String>,
     components: BTreeSet<String>,
     /// Check what games need again now (an ignored problem changed).
     games: bool,
@@ -296,11 +298,19 @@ fn run(options: HostOptions, rx: Receiver<Command>, deliver: impl Fn(Update)) {
                     dirty.rig = true;
                     dirty.drivers = true;
                 }
-                _ => dirty.rig = true,
+                HostEvent::DeviceAdded { plugin, .. } | HostEvent::DeviceRemoved { plugin, .. } => {
+                    dirty.rig = true;
+                    dirty.plugin_drivers.insert(plugin);
+                }
+                HostEvent::ComponentsChanged { .. } | HostEvent::UsbChanged => dirty.rig = true,
             }
         }
         if dirty.drivers {
             refresh_drivers(&host, &mut drivers);
+        } else {
+            for plugin in &dirty.plugin_drivers {
+                drivers.insert(plugin.clone(), driver_view(&host, plugin));
+            }
         }
         for address in sampling.still(Instant::now()) {
             let _ = host.subscribe(&address, STILL_HZ);
@@ -317,10 +327,14 @@ fn run(options: HostOptions, rx: Receiver<Command>, deliver: impl Fn(Update)) {
             }
             if dirty.games || last_check.elapsed() >= DEVICE_CHECKS {
                 last_check = Instant::now();
-                let now = host.device_checks(&statuses(&drivers));
-                if now != findings {
-                    findings = now;
-                    deliver(Update::Findings(findings.clone()));
+                if refresh_missing_access(&host, &mut drivers) {
+                    deliver(Update::Snapshot(full(&mut host, &drivers, &mut findings)));
+                } else {
+                    let now = host.device_checks(&statuses(&drivers));
+                    if now != findings {
+                        findings = now;
+                        deliver(Update::Findings(findings.clone()));
+                    }
                 }
             }
         }
@@ -395,27 +409,53 @@ fn refresh_drivers(host: &Host, drivers: &mut Drivers) {
     drivers.clear();
     for p in host.plugins() {
         let id = &p.manifest.id;
-        let contract = host.driver_contract(id).ok().flatten();
-        drivers.insert(
-            id.clone(),
-            DriverView {
-                status: host.driver_status(id).ok().flatten(),
-                update: host.driver_update(id).ok().flatten(),
-                name: contract
-                    .as_ref()
-                    .map(|c| c.name.clone().unwrap_or(c.id.clone())),
-                sources: contract
-                    .as_ref()
-                    .map(|c| {
-                        c.sources
-                            .iter()
-                            .map(|s| (s.name.clone(), s.url.clone()))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                version: contract.map(|c| simrig_host::version_text(&c.version, c.revision)),
-            },
-        );
+        drivers.insert(id.clone(), driver_view(host, id));
+    }
+}
+
+/// Reads again the drivers that only miss access to their devices: udev gives it a moment after a
+/// device is plugged in, and nothing else tells. True when one changed.
+fn refresh_missing_access(host: &Host, drivers: &mut Drivers) -> bool {
+    let mut changed = false;
+    for p in host.plugins().iter().filter(|p| !p.devices.is_empty()) {
+        let id = &p.manifest.id;
+        let Some(view) = drivers.get_mut(id) else {
+            continue;
+        };
+        if !view
+            .status
+            .as_ref()
+            .is_some_and(DriverStatus::needs_only_access)
+        {
+            continue;
+        }
+        let status = host.driver_status(id).ok().flatten();
+        if status != view.status {
+            view.status = status;
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn driver_view(host: &Host, plugin: &str) -> DriverView {
+    let contract = host.driver_contract(plugin).ok().flatten();
+    DriverView {
+        status: host.driver_status(plugin).ok().flatten(),
+        update: host.driver_update(plugin).ok().flatten(),
+        name: contract
+            .as_ref()
+            .map(|c| c.name.clone().unwrap_or(c.id.clone())),
+        sources: contract
+            .as_ref()
+            .map(|c| {
+                c.sources
+                    .iter()
+                    .map(|s| (s.name.clone(), s.url.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        version: contract.map(|c| simrig_host::version_text(&c.version, c.revision)),
     }
 }
 
@@ -667,9 +707,16 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
         }
         Command::InstallDriver(plugin) => {
             let update = host.driver_update(&plugin).ok().flatten().is_some();
+            let access = host
+                .driver_status(&plugin)
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.needs_only_access());
             let result = host.install_driver(&plugin);
             let done = if update {
                 "Driver updated."
+            } else if access {
+                "Access allowed."
             } else {
                 "Driver installed."
             };

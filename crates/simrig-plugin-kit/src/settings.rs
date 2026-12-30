@@ -104,8 +104,13 @@ impl Setting {
             return Support::Unsupported(u);
         }
         let Some(raw) = hid.read_int(self.attr) else {
-            if let Some(spec) = self.ff.and_then(|c| hid.ff_spec(c)) {
-                return Support::Supported(spec);
+            if let Some(control) = self.ff {
+                if let Some(u) = hid.unreadable() {
+                    return Support::Unsupported(u);
+                }
+                if let Some(spec) = hid.ff_spec(control) {
+                    return Support::Supported(spec);
+                }
             }
             return Support::Unsupported(Unsupported::not_in_driver().with_detail(self.missing));
         };

@@ -375,7 +375,7 @@ the facts behind it (nodes, drivers, versions), and the fix when one exists.
 | Finding | Checked | Fix |
 |---|---|---|
 | Games cannot read the device | its joystick input nodes open for the user (to write too when they take force feedback) | none: access is given to the user signed in at the computer |
-| Games do not list the device | udev marks one of its input nodes `ID_INPUT_JOYSTICK` (SDL, and so Proton, skips the others) | none |
+| Games do not list the device | udev marks one of its input nodes `ID_INPUT_JOYSTICK` (SDL, and so Proton, skips the others) | none here: a driver's rules can mark the devices udev gets wrong (the VRS ones, §11.5) |
 | Another driver handles it | the HID device is bound to the driver the plugin declares (`kernel_driver` in its manifest), when that driver is installed | installing the driver again, which reloads it and replugs the devices |
 | Another copy of the driver is loaded | the running module's `srcversion` is the one `modinfo` resolves, when SimRig installed the driver | none: the user removes the other copy, or uninstalls SimRig's |
 | Steam Input is on | Steam's own files: forced on for an installed game, or on for generic controllers | none: the setting is Steam's |
@@ -660,7 +660,9 @@ args = { key = "[a-z_]+", value = "[0-9]+" }   # each value must fully match its
 
 `status` prints `{"installed", "active", "version", "needs_reboot", "provided_by_system",
 "user_access", "message"}`. It runs as the user, so `user_access` says whether the user can really
-use the device without privileges; the wizard flags it when it is false.
+use the device without privileges; the wizard flags it when it is false. A driver not `installed` but
+`active` works already without SimRig, for example in the kernel: installing only gives access to
+the devices, and the app says so ("Allow access") instead of asking to install a driver.
 
 Hooks run with a clean environment: `SIMRIG_PLUGIN`, `SIMRIG_DRIVER_DIR`, `SIMRIG_DRIVER_DATA`
 (the driver's own data directory, also given to the adapter), `SIMRIG_DRIVER_BIN` (where its
@@ -1225,6 +1227,11 @@ universal-pidff on kernels older than 6.15, shared with theirs. Any other device
 the plugin is taken as a generic base, shown over 900°, with force feedback from the kernel's
 generic driver (Linux 6.15), if its report descriptor declares force feedback; a device that
 does not (pedals, a handbrake) is refused with that reason. Tested end to end on a fake Cammus C5 and Asetek Forte.
+
+udev lists neither the VRS base nor the VRS pedals (`0483:a3be`) as a joystick: the base has axes and no buttons, and three axes alone
+pass for an accelerometer. Games then find neither and the user gets no access, so the driver's rules
+mark both. Where the module and that access are already there (the kernel's module and a rule of the
+user, for example), `status` reports the driver as provided by the system and nothing is installed.
 
 ### 11.6 Simagic
 
