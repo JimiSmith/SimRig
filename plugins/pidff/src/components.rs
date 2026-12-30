@@ -9,6 +9,7 @@ use simrig_plugin_sdk::model::{Appearance, RimShape};
 use simrig_plugin_sdk::prelude::*;
 
 use crate::device::{PidffDevice, Shared};
+use crate::models::Kind;
 
 const OWN_SOFTWARE: &str = "Set it with the base's own software or on the base: SimRig cannot \
                             change it.";
@@ -41,6 +42,8 @@ const SETTINGS: &[Setting] = &[
 
 pub struct Base {
     pub device: Shared,
+    /// The rotation the steering angle is shown over, in degrees.
+    pub range: f64,
 }
 
 impl Component for Base {
@@ -58,11 +61,10 @@ impl Component for Base {
 
     fn custom_params(&mut self) -> Vec<CustomParam> {
         let d = self.device.borrow();
-        let range = f64::from(d.model.range);
         SETTINGS
             .iter()
             .enumerate()
-            .filter_map(|(order, s)| s.custom_param(&d.hid, range, order as i32))
+            .filter_map(|(order, s)| s.custom_param(&d.hid, self.range, order as i32))
             .collect()
     }
 
@@ -85,8 +87,7 @@ impl Component for Base {
 
 impl WheelBase for Base {
     fn angle(&mut self) -> Support<Degrees> {
-        let d = self.device.borrow();
-        d.hid.angle(f64::from(d.model.range))
+        self.device.borrow().hid.angle(self.range)
     }
 
     fn angular_velocity(&mut self) -> Support<f64> {
@@ -108,7 +109,7 @@ impl WheelBase for Base {
     fn param(&mut self, param: WheelBaseParam) -> Support<ParamSpec> {
         let d = self.device.borrow();
         match SETTINGS.iter().find(|s| s.place == Place::Standard(param)) {
-            Some(setting) => setting.spec(&d.hid, f64::from(d.model.range)),
+            Some(setting) => setting.spec(&d.hid, self.range),
             None => Support::Unsupported(Unsupported::not_in_driver().with_detail(OWN_SOFTWARE)),
         }
     }
@@ -191,12 +192,17 @@ impl SteeringWheel for Wheel {
     }
 }
 
-/// The pedals plugged into the base, once mapped.
+/// Pedals, once mapped: plugged into a base, or a pedal set on its own USB.
 pub fn pedals(device: &Shared) -> PedalSet<PidffDevice> {
+    let model = device.borrow().model;
+    let (name, id) = match model.kind {
+        Kind::Base { .. } => (format!("Pedals on the {}", model.name), None),
+        Kind::Pedals => (model.name.into(), model.model.map(Into::into)),
+    };
     PedalSet {
         device: device.clone(),
-        name: format!("Pedals on the {}", device.borrow().model.name),
-        model: None,
+        name,
+        model: id,
         notes: PedalNotes::default(),
     }
 }

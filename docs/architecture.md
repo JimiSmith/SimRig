@@ -1228,7 +1228,13 @@ the plugin is taken as a generic base, shown over 900°, with force feedback fro
 generic driver (Linux 6.15), if its report descriptor declares force feedback; a device that
 does not (pedals, a handbrake) is refused with that reason. Tested end to end on a fake Cammus C5 and Asetek Forte.
 
-udev lists neither the VRS base nor the VRS pedals (`0483:a3be`) as a joystick: the base has axes and no buttons, and three axes alone
+The VRS DirectForce Pro pedals, on their own USB (`0483:a3be`), are a pedal set of the same plugin:
+three axes without force feedback, on the kernel's generic HID driver. Which axis is which pedal
+can change with how the pedals are plugged into their controller. The controller keeps the pedal of
+each port in its calibration, which SimRig does not read: they are mapped by pressing each one, and
+again when they are plugged in differently.
+
+udev lists neither VRS device as a joystick: the base has axes and no buttons, and three axes alone
 pass for an accelerometer. Games then find neither and the user gets no access, so the driver's rules
 mark both. Where the module and that access are already there (the kernel's module and a rule of the
 user, for example), `status` reports the driver as provided by the system and nothing is installed.

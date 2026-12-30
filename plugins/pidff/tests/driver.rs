@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use simrig_driver::testing::{KERNEL, Sandbox};
+use simrig_plugin_pidff::models::Kind;
 
 const DRIVER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/driver");
 const RULES: &str = "etc/udev/rules.d/71-simrig-pidff.rules";
@@ -202,7 +203,7 @@ fn bases_agree_with_the_module() {
             rules.contains(&format!("{:04x}", m.pid)),
             "{pair} not in the rules"
         );
-        if m.vid == 0x1209 {
+        if m.kind == Kind::Pedals || m.vid == 0x1209 {
             assert!(others.contains(&pair), "{pair} not in DEVICES");
             continue;
         }

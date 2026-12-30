@@ -20,7 +20,7 @@ card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in L
 |---|---|
 | Cammus | C5, C12 |
 | Asetek | Invicta, Forte, La Prima, Tony Kanaan |
-| VRS | DirectForce Pro |
+| VRS | DirectForce Pro, and its pedals on their own USB |
 | Turtle Beach | VelocityOne Race |
 | Open source | FFBeast, OpenFFBoard |
 {: .table-scroll}
@@ -44,5 +44,6 @@ kernel's own driver.
 - Rotation, centering and the rest of the base's settings stay in its own software or on the
   base: SimRig cannot change them. The steering angle is shown over a typical rotation (1080°
   for Cammus and Turtle Beach, 900° for the others).
-- Pedals on the base are set up by moving them.
+- Pedals on the base, and the VRS pedals, are set up by moving them. The VRS ones must be mapped
+  again when they are plugged into their controller differently.
 - The driver does not say which rim is mounted.

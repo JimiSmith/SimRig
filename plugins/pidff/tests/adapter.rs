@@ -1,10 +1,12 @@
 //! End to end through the host: fake bases on the standard force feedback protocol.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use simrig_host::testing::{PluginEnv, reason, until};
-use simrig_model::{Persistence, Value};
+use simrig_host::Target;
+use simrig_host::testing::{PluginEnv, reason, step, until};
+use simrig_model::{ComponentKind, Persistence, ProcedureState, Value};
 
 fn env(name: &str) -> PluginEnv {
     PluginEnv::new(
@@ -159,6 +161,71 @@ fn a_base_that_does_not_open_says_why() {
     for item in ["test_effect", "stop_force", "ffb_strength"] {
         assert_eq!(reason(&mut host, &base, item), why, "{item}");
     }
+}
+
+/// VRS pedals on their own USB: a pedal set, set up by pressing each pedal.
+#[test]
+fn vrs_pedals_are_set_up_by_pressing_them() {
+    let env = env("vrs-pedals");
+    let hid = env.plug(
+        "1-7",
+        0x0483,
+        0xa3be,
+        "VRS DirectForce Pro Pedals",
+        "1-7:1.0/0003:0483:A3BE.0006",
+        Some("hid-generic"),
+    );
+    let press = |x: u16, y: u16, z: u16| {
+        env.input(
+            &hid,
+            &format!("abs 0 {x} 0 65535\nabs 1 {y} 0 65535\nabs 2 {z} 0 65535\n"),
+        );
+    };
+    press(0, 0, 0);
+    let mut host = env.start();
+    let device = "usb-0483-a3be";
+    let target = Target::Device {
+        plugin: "pidff".into(),
+        device: device.into(),
+    };
+    let procedures = host.procedures(&target).unwrap();
+    assert_eq!(procedures[0].label, "Map the pedals");
+    assert!(procedures[0].setup);
+    assert!(host.components().is_empty());
+
+    let (session, _) = host.start_procedure(&target, "map-pedals").unwrap();
+    host.submit_procedure(&session, "next", BTreeMap::new())
+        .unwrap();
+    press(0, 0, 65535);
+    step(&mut host, "brake");
+    press(0, 65535, 0);
+    step(&mut host, "clutch");
+    press(65535, 0, 0);
+    step(&mut host, "Check");
+    let state = host
+        .submit_procedure(&session, "save", BTreeMap::new())
+        .unwrap();
+    assert!(
+        matches!(state, ProcedureState::Finished { .. }),
+        "{state:?}"
+    );
+
+    // Only pedals: no base, no rim.
+    until(&mut host, "pedals", |h| h.components().len() == 1);
+    let pedals = host.components()[0].clone();
+    assert_eq!(pedals.description.kind, ComponentKind::Pedals);
+    assert_eq!(pedals.description.name, "VRS DirectForce Pro Pedals");
+    assert_eq!(
+        pedals.description.model.as_deref(),
+        Some("vrs/directforce-pro-pedals")
+    );
+    assert_eq!(pedals.description.pedals.len(), 3);
+    press(0, 0, 32768);
+    let inputs = host.read_inputs(&pedals.address).unwrap();
+    let Some(Value::Axis(throttle)) = inputs.get("throttle.position") else {
+        panic!("{inputs:?}")
+    };
+    assert!((throttle.value - 0.5).abs() < 0.01);
 }
 
 /// The manifest claims exactly the plugin's models.

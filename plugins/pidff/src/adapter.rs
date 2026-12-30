@@ -1,5 +1,5 @@
-//! The adapter: Bases on the standard force feedback protocol as components. A base gives a wheel base, its rim and the
-//! pedals plugged into it (once mapped).
+//! The adapter: devices on the standard force feedback protocol as components. A base gives a
+//! wheel base, its rim and the pedals plugged into it (once mapped); a USB pedal set gives pedals.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use simrig_plugin_sdk::prelude::*;
 
 use crate::components::{Base, Wheel};
 use crate::device::{PidffDevice, Shared};
-use crate::models;
+use crate::models::{self, Kind};
 
 /// What a device showed last, to notice changes (the driver bound, pedals mapped).
 #[derive(Clone, Debug, PartialEq)]
@@ -53,14 +53,19 @@ impl PidffAdapter {
     }
 
     fn components(device: &Shared) -> Vec<AnyComponent> {
-        let mut list = vec![
-            AnyComponent::WheelBase(Box::new(Base {
-                device: device.clone(),
-            })),
-            AnyComponent::SteeringWheel(Box::new(Wheel {
-                device: device.clone(),
-            })),
-        ];
+        let kind = device.borrow().model.kind;
+        let mut list = match kind {
+            Kind::Base { range } => vec![
+                AnyComponent::WheelBase(Box::new(Base {
+                    device: device.clone(),
+                    range: f64::from(range),
+                })),
+                AnyComponent::SteeringWheel(Box::new(Wheel {
+                    device: device.clone(),
+                })),
+            ],
+            Kind::Pedals => Vec::new(),
+        };
         if !device.borrow().hid.pedal_map.pedals.is_empty() {
             list.push(AnyComponent::Pedals(Box::new(crate::components::pedals(
                 device,
