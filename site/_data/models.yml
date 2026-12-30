@@ -53,7 +53,8 @@
   rows:
     - { name: "Cammus C5 and C12" }
     - { name: "Asetek Invicta, Forte, La Prima" }
-    - { name: "VRS DirectForce Pro and its pedals, FFBeast, OpenFFBoard" }
+    - { name: "VRS DirectForce Pro and its pedals", tested: true }
+    - { name: "FFBeast, OpenFFBoard" }
     - { name: "Turtle Beach VelocityOne Race" }
 - page: usb-shifter-handbrake-linux
   name: Any USB device

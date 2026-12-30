@@ -1238,6 +1238,8 @@ udev lists neither VRS device as a joystick: the base has axes and no buttons, a
 pass for an accelerometer. Games then find neither and the user gets no access, so the driver's rules
 mark both. Where the module and that access are already there (the kernel's module and a rule of the
 user, for example), `status` reports the driver as provided by the system and nothing is installed.
+Confirmed on real hardware: a VRS DirectForce Pro base (force feedback test) and its pedals (brake
+and throttle, mapped by pressing them).
 
 ### 11.6 Simagic
 
