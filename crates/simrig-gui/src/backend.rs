@@ -336,25 +336,24 @@ fn run(options: HostOptions, rx: Receiver<Command>, deliver: impl Fn(Update)) {
     host.shutdown();
 }
 
-/// Keeps only the last `Set` of each item, in order.
+/// Keeps only the last `Set` of each item, in order. A `Save` keeps the `Set`s before it: it
+/// saves their values.
 fn coalesce(batch: Vec<Command>) -> Vec<Command> {
-    let mut last: BTreeMap<(String, String), usize> = BTreeMap::new();
-    for (i, command) in batch.iter().enumerate() {
-        if let Command::Set { address, item, .. } = command {
-            last.insert((address.clone(), item.clone()), i);
-        }
-    }
-    batch
+    let mut later = BTreeSet::new();
+    let mut kept: Vec<Command> = batch
         .into_iter()
-        .enumerate()
-        .filter(|(i, command)| match command {
-            Command::Set { address, item, .. } => {
-                last.get(&(address.clone(), item.clone())) == Some(i)
+        .rev()
+        .filter(|command| match command {
+            Command::Set { address, item, .. } => later.insert((address.clone(), item.clone())),
+            Command::Save { .. } => {
+                later.clear();
+                true
             }
             _ => true,
         })
-        .map(|(_, command)| command)
-        .collect()
+        .collect();
+    kept.reverse();
+    kept
 }
 
 /// Subscribes to the live inputs of every component not subscribed yet.
@@ -726,5 +725,37 @@ fn driver_done(
             ok: false,
             text: e.to_string(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set(value: f64) -> Command {
+        Command::Set {
+            address: "sim/rig0/base".into(),
+            item: "rotation".into(),
+            value: Value::Float(value),
+        }
+    }
+
+    #[test]
+    fn a_save_keeps_the_value_set_before_it() {
+        let save = Command::Save {
+            address: "sim/rig0/base".into(),
+            items: vec!["rotation".into()],
+        };
+        let kept: Vec<Option<Value>> = coalesce(vec![set(360.0), set(540.0), save, set(720.0)])
+            .into_iter()
+            .map(|command| match command {
+                Command::Set { value, .. } => Some(value),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kept,
+            [Some(Value::Float(540.0)), None, Some(Value::Float(720.0))]
+        );
     }
 }
