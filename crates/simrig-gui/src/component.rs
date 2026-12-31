@@ -24,7 +24,7 @@ pub struct ComponentScreen {
     pub rows: Rc<VecModel<SettingRow>>,
     pub inputs: Rc<VecModel<SettingRow>>,
     advanced: bool,
-    /// Values when the screen opened: "Reset values" goes back to them.
+    /// Values when the screen opened, or saved since: "Undo changes" goes back to them.
     opened: BTreeMap<String, Value>,
     /// Persistent items changed and not saved into the driver yet, by component.
     pub unsaved: BTreeSet<(String, String)>,
@@ -82,6 +82,37 @@ impl ComponentScreen {
         ));
         self.strings.insert(key, (values, model.clone()));
         model
+    }
+
+    /// Takes the outcome of a save: each item with the value saved, or `None` when saving it
+    /// failed. `values` are the component's current ones.
+    fn record_save(
+        &mut self,
+        address: &str,
+        is_open: bool,
+        values: &BTreeMap<String, Value>,
+        outcomes: BTreeMap<String, Option<Value>>,
+    ) {
+        for (item, saved) in outcomes {
+            let key = (address.to_string(), item.clone());
+            let Some(saved) = saved else {
+                self.unsaved.insert(key);
+                continue;
+            };
+            // The value can change while the save runs.
+            match values.get(&item) {
+                Some(value) if *value == saved => {
+                    self.unsaved.remove(&key);
+                }
+                Some(_) => {
+                    self.unsaved.insert(key);
+                }
+                None => {}
+            }
+            if is_open {
+                self.opened.insert(item, saved);
+            }
+        }
     }
 }
 
@@ -756,7 +787,21 @@ impl App {
         self.refresh_component();
     }
 
-    /// Puts back the values the component had when the screen opened.
+    /// Shows what a save kept: items that failed to save are unsaved again.
+    pub fn component_saved(&mut self, address: &str, outcomes: BTreeMap<String, Option<Value>>) {
+        let values = self
+            .view(address)
+            .map(|v| current_values(&v.component.description))
+            .unwrap_or_default();
+        let is_open = self.current.as_deref() == Some(address);
+        self.component
+            .record_save(address, is_open, &values, outcomes);
+        if is_open {
+            self.refresh_component();
+        }
+    }
+
+    /// Puts back the values the component had when the screen opened, or saved since.
     pub fn reset_component(&mut self) {
         let Some(view) = self.current.as_deref().and_then(|a| self.view(a)) else {
             return;
@@ -816,7 +861,7 @@ fn round_to(v: f64) -> f64 {
 }
 
 /// Every parameter value, to go back to it.
-fn current_values(d: &ComponentDescription) -> BTreeMap<String, Value> {
+pub(crate) fn current_values(d: &ComponentDescription) -> BTreeMap<String, Value> {
     let mut values = BTreeMap::new();
     for item in &d.items {
         if let Support::Supported(ItemSpec::Param(spec)) = &item.support {
@@ -902,6 +947,92 @@ mod tests {
         ];
         assert_eq!(curve_name(&soft), "Progressive");
         assert_eq!(curve_path(&linear), "M0.0 100.0 L100.0 0.0");
+    }
+
+    const ADDRESS: &str = "sim/rig0/base";
+
+    fn values(entries: &[(&str, f64)]) -> BTreeMap<String, Value> {
+        entries
+            .iter()
+            .map(|(item, v)| (item.to_string(), Value::Float(*v)))
+            .collect()
+    }
+
+    fn outcomes(entries: &[(&str, Option<f64>)]) -> BTreeMap<String, Option<Value>> {
+        entries
+            .iter()
+            .map(|(item, v)| (item.to_string(), v.map(Value::Float)))
+            .collect()
+    }
+
+    /// A screen opened on rotation 900 and strength 50, both changed and sent to be saved.
+    fn saving_screen() -> ComponentScreen {
+        ComponentScreen {
+            opened: values(&[("rotation", 900.0), ("ffb_strength", 50.0)]),
+            ..ComponentScreen::default()
+        }
+    }
+
+    fn unsaved(screen: &ComponentScreen) -> Vec<&str> {
+        screen.unsaved.iter().map(|(_, i)| i.as_str()).collect()
+    }
+
+    #[test]
+    fn an_item_that_failed_to_save_is_unsaved_again() {
+        let mut screen = saving_screen();
+        screen.record_save(
+            ADDRESS,
+            true,
+            &values(&[("rotation", 540.0), ("ffb_strength", 70.0)]),
+            outcomes(&[("rotation", Some(540.0)), ("ffb_strength", None)]),
+        );
+        assert_eq!(unsaved(&screen), ["ffb_strength"]);
+        assert_eq!(
+            screen.opened,
+            values(&[("rotation", 540.0), ("ffb_strength", 50.0)])
+        );
+    }
+
+    #[test]
+    fn a_value_changed_during_the_save_stays_unsaved() {
+        let mut screen = saving_screen();
+        screen.record_save(
+            ADDRESS,
+            true,
+            &values(&[("rotation", 360.0)]),
+            outcomes(&[("rotation", Some(540.0))]),
+        );
+        assert_eq!(unsaved(&screen), ["rotation"]);
+        assert_eq!(screen.opened["rotation"], Value::Float(540.0));
+    }
+
+    #[test]
+    fn a_value_changed_back_to_the_saved_one_is_kept() {
+        let mut screen = saving_screen();
+        screen.unsaved.insert((ADDRESS.into(), "rotation".into()));
+        screen.record_save(
+            ADDRESS,
+            true,
+            &values(&[("rotation", 540.0)]),
+            outcomes(&[("rotation", Some(540.0))]),
+        );
+        assert!(screen.unsaved.is_empty());
+    }
+
+    #[test]
+    fn a_save_of_another_component_leaves_the_undo_values() {
+        let mut screen = saving_screen();
+        screen.record_save(
+            ADDRESS,
+            false,
+            &values(&[("rotation", 540.0), ("ffb_strength", 70.0)]),
+            outcomes(&[("rotation", Some(540.0)), ("ffb_strength", None)]),
+        );
+        assert_eq!(unsaved(&screen), ["ffb_strength"]);
+        assert_eq!(
+            screen.opened,
+            values(&[("rotation", 900.0), ("ffb_strength", 50.0)])
+        );
     }
 
     #[test]

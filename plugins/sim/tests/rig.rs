@@ -5,11 +5,14 @@
 mod common;
 
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{Env, USB_PLUGIN, poll_until, reason};
-use simrig_host::{ApplyOutcome, Host, HostError, HostEvent, Image, PluginState, Preset};
+use simrig_host::{
+    ApplyOutcome, Host, HostError, HostEvent, HostOptions, Image, PluginState, Preset,
+};
 use simrig_model::{ComponentKind, ItemSpec, Reason, Support, Value};
 
 #[test]
@@ -575,4 +578,123 @@ fn presets_capture_apply_and_retry_dependencies() {
     host.presets().import(&file, false).unwrap();
     assert!(host.presets().import(&file, false).is_err());
     host.uninstall_driver("sim").unwrap();
+}
+
+/// The protocol methods the adapter received, when its exec is [`record_requests`]'s script.
+fn requests(log: &Path) -> Vec<String> {
+    fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once("\"method\":\"")?;
+            Some(rest.split_once('"')?.0.to_string())
+        })
+        .collect()
+}
+
+/// Puts a script between the host and the adapter that keeps a copy of every request.
+fn record_requests(env: &Env) -> (Host, PathBuf) {
+    let options = env.options();
+    let dir = env.root.join("plugins").join("sim");
+    fs::create_dir_all(dir.join("driver/hooks")).unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::copy(
+        source.join("driver/driver.toml"),
+        dir.join("driver/driver.toml"),
+    )
+    .unwrap();
+    for hook in fs::read_dir(source.join("driver/hooks")).unwrap().flatten() {
+        fs::copy(hook.path(), dir.join("driver/hooks").join(hook.file_name())).unwrap();
+    }
+    let log = env.root.join("requests.log");
+    let script = dir.join("recording-adapter");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ntee '{}' | '{}' \"$@\"\n",
+            log.display(),
+            env!("CARGO_BIN_EXE_simrig-plugin-sim")
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let manifest = fs::read_to_string(source.join("plugin.toml"))
+        .unwrap()
+        .replace(
+            "exec = \"simrig-plugin-sim\"",
+            "exec = \"recording-adapter\"",
+        );
+    fs::write(dir.join("plugin.toml"), manifest).unwrap();
+    let host = Host::start(&HostOptions {
+        plugin_dirs: vec![dir],
+        ..options
+    });
+    (host, log)
+}
+
+/// A preset whose `gears` waits for its `mode`, so it is set on the second pass.
+fn sequential_to_h_pattern(host: &mut Host) -> Preset {
+    host.set("shifter", "mode", Value::Choice("sequential".into()))
+        .unwrap();
+    Preset::parse(
+        "name = 'H'\n[wheel_base]\nrotation = 540\n[shifter]\ngears = 5\nmode = 'h_pattern'\n",
+        Path::new("h.toml"),
+    )
+    .unwrap()
+}
+
+fn assert_all_set_before_the_first_save(log: &Path, saves: usize) {
+    let requests = requests(log);
+    let first_save = requests.iter().position(|m| m == "param/save").unwrap();
+    let (before, after) = requests.split_at(first_save);
+    // The test sets one value itself, and `gears` is refused before it reaches the adapter.
+    assert_eq!(
+        before.iter().filter(|m| *m == "std/set").count(),
+        4,
+        "{requests:?}"
+    );
+    assert!(!after.iter().any(|m| m == "std/set"), "{requests:?}");
+    assert_eq!(
+        after.iter().filter(|m| *m == "param/save").count(),
+        saves,
+        "{requests:?}"
+    );
+}
+
+#[test]
+fn a_preset_sets_every_value_before_it_saves_the_first() {
+    let env = Env::new("set-then-save");
+    let (mut host, log) = record_requests(&env);
+    host.install_driver("sim").unwrap();
+    let preset = sequential_to_h_pattern(&mut host);
+    let report = host.apply_preset(&preset);
+
+    let items: Vec<&str> = report.iter().map(|e| e.item.as_str()).collect();
+    assert_eq!(items, ["rotation", "mode", "gears"]);
+    assert!(
+        report.iter().all(|e| e.outcome == ApplyOutcome::Saved),
+        "{report:?}"
+    );
+    assert_all_set_before_the_first_save(&log, 3);
+    let saved = fs::read_to_string(env.root.join("state/drivers/sim/data/settings")).unwrap();
+    assert!(saved.contains("shifter.gears=5"), "{saved}");
+}
+
+#[test]
+fn a_preset_value_that_cannot_be_saved_stays_applied() {
+    let env = Env::new("not-saved");
+    // Without the driver every save fails.
+    let (mut host, log) = record_requests(&env);
+    let preset = sequential_to_h_pattern(&mut host);
+    let report = host.apply_preset(&preset);
+
+    assert_eq!(report.len(), 3, "{report:?}");
+    for entry in &report {
+        assert!(
+            matches!(&entry.outcome, ApplyOutcome::Applied { note: Some(n) } if n.starts_with("not saved: ")),
+            "{report:?}"
+        );
+    }
+    assert_all_set_before_the_first_save(&log, 3);
+    assert_eq!(host.param("shifter", "gears").unwrap().value, Value::Int(5));
 }

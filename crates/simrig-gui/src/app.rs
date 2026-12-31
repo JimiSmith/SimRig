@@ -233,6 +233,7 @@ impl App {
             Update::Done { ok, text } => {
                 this.toast(&text, if ok { "success" } else { "error" });
             }
+            Update::Saved { address, outcomes } => this.component_saved(&address, outcomes),
             Update::PresetApplied {
                 name,
                 saved,

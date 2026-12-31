@@ -855,8 +855,9 @@ Rules:
 - A **preset** is a named set of values ("GT3", "Drift", "Rally"), stored in
   `~/.config/simrig/presets/`.
 - The user applies a preset from the app (or `simrig-cli apply <preset>`). Applying it sets the
-  values through the adapters and **saves them into the drivers as persistent settings** (§6.3):
-  from then on they are active with the app closed, until another preset is applied.
+  values through the adapters and then **saves them into the drivers as persistent settings**
+  (§6.3): from then on they are active with the app closed, until another preset is applied. Every
+  value is set before the first one is saved, so a driver never saves a half-applied preset.
 - Nothing needs to be configured outside the app: no game launch options, no scripts.
 - **No automatic per-game switching in the app**: it would require a background process. A
   driver that wants to offer it may do so on its own (e.g. with its own service); the app is not
