@@ -12,9 +12,8 @@ use crate::buttons::labels;
 use crate::device::{PidffDevice, Shared};
 use crate::models::Kind;
 
-/// A USB rim's clutch paddles (`ABS_X` and `ABS_Y`). In the R295's dual clutch mode both move the
-/// first axis and the second rests; which side has which in the independent mode is not confirmed.
-const PADDLES: [(u16, &str); 2] = [(0, "Clutch"), (1, "Second clutch")];
+/// A USB rim's clutch: both paddles move `ABS_X`. The R295 also declares `ABS_Y`, which rests.
+const PADDLES: [(u16, &str); 1] = [(0, "Clutch")];
 
 const OWN_SOFTWARE: &str = "Set it with the base's own software or on the base: SimRig cannot \
                             change it.";

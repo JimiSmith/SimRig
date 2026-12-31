@@ -48,5 +48,5 @@ kernel's own driver.
 - Pedals on the base, and the VRS pedals, are set up by moving them. The VRS ones must be mapped
   again when they are plugged into their controller differently.
 - The driver does not say which rim is mounted on a base.
-- The VRS R295 is untested: live buttons and analog paddles only. Its own settings (LEDs, clutch
+- The VRS R295 is untested: live buttons and clutch only. Its own settings (LEDs, clutch
   mode, rotary modes) are not supported yet.

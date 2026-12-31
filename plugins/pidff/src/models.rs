@@ -19,7 +19,7 @@ pub enum Kind {
     /// A pedal set on its own USB, without force feedback. Which axis is which pedal can change
     /// with how the VRS pedals are plugged in, so the user maps them.
     Pedals,
-    /// A steering wheel on its own USB, without force feedback. Its two axes are analog paddles.
+    /// A steering wheel on its own USB, without force feedback. Its axes are never pedals.
     Rim {
         shape: RimShape,
         /// Its buttons' names, by HID button number.

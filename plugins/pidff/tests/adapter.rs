@@ -226,7 +226,6 @@ fn a_vrs_r295_is_a_steering_wheel_only() {
             (ControlKind::Button, 1, Some("Left shifter")),
             (ControlKind::Button, 2, Some("Funky L down")),
             (ControlKind::Axis, 1, Some("Clutch")),
-            (ControlKind::Axis, 2, Some("Second clutch")),
         ]
     );
     let inputs = host.read_inputs(&rim.address).unwrap();
@@ -236,7 +235,7 @@ fn a_vrs_r295_is_a_steering_wheel_only() {
     );
     assert_eq!(
         inputs.get("analog_paddles"),
-        Some(&Value::Floats(vec![1.0, 0.0]))
+        Some(&Value::Floats(vec![1.0]))
     );
 
     // Its axes are never pedals: nothing offers to map them.
