@@ -34,6 +34,8 @@ pub mod fault {
     pub const REFUSES: &str = "refuses";
     /// It ignores a header.
     pub const REFUSES_HEADER: &str = "refuses-header";
+    /// It takes one header and ignores the next ones.
+    pub const REFUSES_UNDO: &str = "refuses-undo";
     /// It ignores a profile to use, and does not answer.
     pub const MUTE: &str = "mute";
     /// It does not answer when it gets the active profile to save.
@@ -144,7 +146,11 @@ impl fmt::Display for ActivationError {
         match self {
             Self::NotTried(e) => e.fmt(f),
             Self::Undone(e) => {
-                write!(f, "The base goes on with the profile it had. {e}")
+                write!(
+                    f,
+                    "The base did not confirm the SimRig profile, and has the one active that it \
+                     had before. It can use other settings until it is switched off and on. {e}"
+                )
             }
             Self::Unfinished(e) => write!(f, "{} {e}", ControlError::HalfChanged),
             Self::NotSaved(e) => write!(
@@ -706,6 +712,9 @@ impl FakeBase {
                     lines.remove(&format!("profile-{number}"));
                 }
                 lines.insert("header".into(), format_hex(header.message()));
+                if lines.contains_key(fault::REFUSES_UNDO) {
+                    lines.insert(fault::REFUSES_HEADER.into(), String::new());
+                }
                 if lines.contains_key(fault::STOPS) {
                     lines.insert(fault::STOPPED.into(), String::new());
                     is_answered = false;
@@ -1156,6 +1165,20 @@ mod tests {
         assert!(started_at.elapsed() < Duration::from_secs(2));
         assert_eq!(list_writes(&commands), [3, 3]);
         assert!(!base.text().contains("saved"));
+    }
+
+    /// The base answers to the undo and ignores it: only its header tells.
+    #[test]
+    fn an_undo_is_checked() {
+        let mine = profile_line(4, "Mine", "0a");
+        let faults = [fault::MUTE, "\n", fault::REFUSES_UNDO, "\n"].concat();
+        let base = Base::new("undo", &[VERSIONS, HEADER, &mine, &faults]);
+        let (mut control, commands) = record(&base, 0);
+        let profiles = control.list_profiles().unwrap();
+        let error = control.copy_to_simrig_profile(&profiles[4]);
+        let cause = ControlError::NoAnswer(Command::ApplyProfile);
+        assert_eq!(error, Err(ActivationError::Unfinished(cause)));
+        assert_eq!(list_writes(&commands), [3, 6, 3]);
     }
 
     /// The new profile can be used, and it is not certain that the base keeps it.

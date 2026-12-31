@@ -152,15 +152,22 @@ impl BaseSettings {
         state.is_ok_and(|s| s.simrig_profile != SimrigProfile::Missing)
     }
 
+    /// The open base, or why the settings are not available.
+    fn get_control(&mut self) -> Result<&mut Control> {
+        if let Err(e) = &self.state {
+            return Err(to_error(e));
+        }
+        self.control.as_mut().ok_or_else(Error::unsupported)
+    }
+
     pub fn list_profiles(&mut self) -> Result<Vec<Profile>> {
-        let control = self.control.as_mut().ok_or_else(Error::unsupported)?;
-        control.list_profiles().map_err(|e| to_error(&e))
+        let profiles = self.get_control()?.list_profiles();
+        profiles.map_err(|e| to_error(&e))
     }
 
     /// Copies a profile to the one of SimRig, which the base uses and keeps from now on.
     pub fn copy_to_simrig_profile(&mut self, source: &Profile) -> Result<()> {
-        let control = self.control.as_mut().ok_or_else(Error::unsupported)?;
-        let outcome = control.copy_to_simrig_profile(source);
+        let outcome = self.get_control()?.copy_to_simrig_profile(source);
         self.wider_end_stop = None;
         self.last_save = None;
         if let Err(ActivationError::Unfinished(_)) = outcome {

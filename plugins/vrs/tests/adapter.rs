@@ -600,9 +600,12 @@ fn a_base_that_stops_in_a_copy_is_left_alone() {
         panic!("{state:?}")
     };
     base.set_line(fault::STOPS, &[]);
-    let error = host.submit_procedure(&session, "copy", step.defaults());
-    let error = error.unwrap_err().to_string();
-    assert!(error.contains("Switch it off and on"), "{error}");
+    // The step stays open after an error: a second try says the same.
+    for _ in 0..2 {
+        let error = host.submit_procedure(&session, "copy", step.defaults());
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("Switch it off and on"), "{error}");
+    }
     check_base_is_left_alone(&base, &mut host, &address);
 }
 
