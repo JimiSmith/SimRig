@@ -50,5 +50,6 @@ reaches GitHub with rustls and Mozilla's root certificates (webpki-roots, CDLA-P
 
 Product and brand names (such as Fanatec, Moza, Logitech, Thrustmaster, PXN, Simagic) belong to their owners and
 are used only to say which hardware SimRig works with. SimRig is not affiliated with, endorsed
-by or sponsored by any of them. The device drawings in the app are generic and represent no
-manufacturer's product.
+by or sponsored by any of them. The app's own device drawings are generic and represent no
+manufacturer's product; a plugin's picture of a model is drawn for SimRig, without the
+manufacturer's logo.

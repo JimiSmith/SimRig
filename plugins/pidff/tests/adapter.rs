@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use simrig_host::Target;
 use simrig_host::testing::{PluginEnv, reason, step, until};
+use simrig_host::{Image, Target};
 use simrig_model::{ComponentKind, ControlKind, Persistence, ProcedureState, RimShape, Value};
 
 fn env(name: &str) -> PluginEnv {
@@ -210,6 +210,10 @@ fn a_vrs_r295_is_a_steering_wheel_only() {
     assert_eq!(rim.description.name, "VRS R295");
     assert_eq!(rim.description.model.as_deref(), Some("vrs/r295"));
     assert_eq!(rim.description.appearance.rim, Some(RimShape::Gt));
+    match host.image(&rim.address).unwrap() {
+        Image::Model(path) => assert!(path.ends_with("images/vrs-r295.svg"), "{path:?}"),
+        other => panic!("not the plugin's own picture: {other:?}"),
+    }
     let controls: Vec<(ControlKind, u32, Option<&str>)> = rim
         .description
         .controls

@@ -1,0 +1,8 @@
+id = "vrs/r295"
+vendor = "VRS"
+name = "R295"
+kind = "steering_wheel"
+usb = [{ vid = 0x0483, pid = 0xa44c }]
+image = "images/vrs-r295.svg"
+image_license = "GPL-3.0-or-later, drawn for SimRig after a photo of the rim"
+provides = ["steering_wheel"]

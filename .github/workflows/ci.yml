@@ -101,6 +101,8 @@ jobs:
           test -f /usr/lib/simrig/plugins/thrustmaster/driver/dkms/hid-t150.conf
           test -f /usr/lib/simrig/plugins/pxn/driver/universal-pidff/Kbuild
           test -f /usr/lib/simrig/plugins/pidff/driver/universal-pidff/Kbuild
+          test -f /usr/lib/simrig/plugins/pidff/catalog/vrs-r295.toml
+          test -f /usr/lib/simrig/plugins/pidff/images/vrs-r295.svg
           test -f /usr/lib/simrig/plugins/simagic/driver/simagic-ff/dkms.conf
           # The programs every driver.toml declares.
           python3 - <<'PY'

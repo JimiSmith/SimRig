@@ -1238,8 +1238,8 @@ The VRS R295 rim (`0483:a44c`) is a USB device of its own, so the VRS base gives
 steering wheel of the same plugin: its buttons, named from its manual, and two axes, which are its
 clutch paddles and never offered as pedals. In its dual clutch mode both paddles move the first
 axis. Its descriptor declares 128 buttons, but the kernel's input interface gives only 80 of them;
-the 70 that the manual names are all there. Its own settings (LEDs, clutch mode, rotary modes) are
-not supported yet.
+the 70 that the manual names are all there. The plugin ships its own picture of it (§4.1). Its own
+settings (LEDs, clutch mode, rotary modes) are not supported yet.
 
 udev lists neither the VRS base nor the pedals as a joystick: the base has axes and no buttons, and
 three axes alone pass for an accelerometer. Games then find neither and the user gets no access, so

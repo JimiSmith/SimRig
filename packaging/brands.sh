@@ -34,13 +34,18 @@ brand_check() {
     done
 }
 
-# brand_install ROOT BIN DEST BRAND: the plugin's manifest, adapter and driver (with its
-# sources, without VCS files, and its programs) into DEST/BRAND.
+# brand_install ROOT BIN DEST BRAND: the plugin's manifest, adapter, catalog with its pictures, and
+# driver (with its sources, without VCS files, and its programs) into DEST/BRAND.
 brand_install() {
     target="$3/$4"
     install -d -m 0755 "$target"
     install -m 0644 "$1/plugins/$4/plugin.toml" "$target/"
     install -m 0755 "$2/simrig-plugin-$4" "$target/"
+    for directory in catalog images; do
+        [ -d "$1/plugins/$4/$directory" ] || continue
+        install -d -m 0755 "$target/$directory"
+        install -m 0644 "$1/plugins/$4/$directory"/* "$target/$directory/"
+    done
     excludes=""
     partial=""
     for source in $(brand_sources "$4"); do

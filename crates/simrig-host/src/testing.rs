@@ -1,6 +1,6 @@
-//! A sandbox to run one plugin through the host in tests: the plugin's manifest and driver
-//! (without bundled sources) copied into a temporary directory, its configuration there too,
-//! and a fake USB tree (`usb/`) that devices are "plugged" into.
+//! A sandbox to run one plugin through the host in tests: the plugin's manifest, catalog with its
+//! pictures, and driver (without bundled sources) copied into a temporary directory, its
+//! configuration there too, and a fake USB tree (`usb/`) that devices are "plugged" into.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,8 +40,10 @@ impl PluginEnv {
             );
         fs::write(dir.join("plugin.toml"), manifest).unwrap();
         // A symbolic link would be refused: drivers must live inside their plugin.
-        if source.join("driver").is_dir() {
-            copy_dir(&source.join("driver"), &dir.join("driver"), skip);
+        for part in ["catalog", "images", "driver"] {
+            if source.join(part).is_dir() {
+                copy_dir(&source.join(part), &dir.join(part), skip);
+            }
         }
         PluginEnv {
             root,
