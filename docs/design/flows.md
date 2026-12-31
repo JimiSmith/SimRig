@@ -30,7 +30,7 @@ flowchart LR
 | Step | Screen | What the user sees and does |
 |---|---|---|
 | Welcome | `first-1-welcome` | One sentence of promise, the system check (distribution, kernel, Secure Boot, session) as a short list. Problems are explained, never blocking unless they really are (no pkexec: drivers cannot be installed from the app). One action: **Start**. |
-| Devices | `first-2-devices` | Every device found, with its picture and state: ready, needs a driver, comes with the base, not recognized. Plugging in more devices adds rows live. One action: **Install N drivers**, a single password for all. |
+| Devices | `first-2-devices` | Every device found, with its picture and state: ready, needs a driver, needs access, comes with the base, not recognized. Plugging in more devices adds rows live. One action: **Install N drivers**, a single password for all; **Allow access** when the kernel drives them all already. |
 | Your rig | `first-3-rig` | Only the questions the hardware cannot answer: optional components (pedal inputs of the base when separate pedals are used), clutch present or not. A live preview shows the effect at once. Calibrations and mappings are offered as plugin procedures. One action: **Go to the rig**. |
 
 States: driver install failure (the step shows the error with "Try again" and "Skip"), the
@@ -84,7 +84,7 @@ flowchart LR
 | Step | Screen | Notes |
 |---|---|---|
 | Connect | `add-1-connect` | Listening state; devices appear as they are plugged in. A recognized device says which plugin handles it, with **Change**; a device no plugin handles offers **Other plugin**. Both are the same underlined link opening the same menu: **Automatic** (the plugin that knows the model) when there is one, the other plugins, then the generic ones; the menu opens where it fits in the window. A model no plugin lists, of a maker a plugin knows (its vendor id), offers **Try the <maker> plugin** as its button; keyboards and mice are never offered their maker's plugin. Other unknown devices offer **Set up as generic** (the generic USB plugin), never automatically. A plugin that does not take a device says why under its row, and the device goes back to the plugin that handles it by itself, if any. |
-| Driver | `add-2-driver` | What will be installed and the three promises (works with the app closed, starts only with the device, removable). The password line sits right above **Install the driver**. Skipped when the driver is already there or provided by the system. |
+| Driver | `add-2-driver` | What will be installed and the three promises (works with the app closed, starts only with the device, removable). The password line sits right above **Install the driver**. When the kernel drives the device already, only access to it is asked for, with **Allow access**. Skipped when the driver is already there or provided by the system. |
 | Set up | `add-3-setup` | A procedure defined by the plugin, rendered generically: here mapping the gears of a 6+R shifter, advancing by itself as each gear is detected. The drawing follows the configuration (6+R or 7+R). |
 | Done | `add-4-done` | The device moving live, the state saved in the driver, **Back to the rig** (primary) and **Open settings**. A device that needed no setup also lists, as optional buttons, the procedures its plugin offers on it, the same as in Settings (e.g. mapping a shifter plugged into a base): run or not, cancelling one comes back here. |
 

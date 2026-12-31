@@ -74,6 +74,8 @@ impl Report<'_> {
                         "active"
                     } else if s.installed {
                         "installed"
+                    } else if s.needs_only_access() {
+                        "in the kernel, access not allowed"
                     } else {
                         "not installed"
                     }
@@ -118,11 +120,17 @@ fn install(format: Option<Format>) -> &'static str {
     }
 }
 
+const KERNEL_DRIVER: &str = "None needed (it works with the kernel's driver)";
+
 /// The form's options for the device's driver.
 fn driver(plugin: Option<&PluginView>) -> &'static str {
     match plugin {
-        Some(p) if !p.has_driver => "None needed (it works with the kernel's driver)",
+        Some(p) if !p.has_driver => KERNEL_DRIVER,
         Some(p) => match &p.driver {
+            // The kernel's own modules have no version; ones installed apart do.
+            Some(s) if s.version.is_none() && (s.provided_by_system || s.needs_only_access()) => {
+                KERNEL_DRIVER
+            }
             Some(s) if s.provided_by_system => {
                 "I had already installed it myself (package, AUR, by hand)"
             }

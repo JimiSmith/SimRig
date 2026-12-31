@@ -367,10 +367,10 @@ mod tests {
         };
         let pxn = manifest("pxn", vec![entry(0x36e6, Some(0x400f))]);
         let simagic = manifest("simagic", vec![entry(0x0483, Some(0x0522))]);
-        let pidff = manifest("pidff", vec![entry(0x0483, Some(0xa355))]);
+        let vrs = manifest("vrs", vec![entry(0x0483, Some(0xa355))]);
         let mut generic = manifest("generic-usb", vec![entry(0x36e6, None)]);
         generic.matching.on_request = true;
-        let all = [&pxn, &simagic, &pidff, &generic];
+        let all = [&pxn, &simagic, &vrs, &generic];
         // A model the plugin does not list still has its maker.
         assert_eq!(maker(&all, 0x36e6), Some("pxn"));
         // A chip maker's id, used by several brands: no maker.

@@ -1,13 +1,12 @@
 ---
-title: Cammus, Asetek, VRS and other direct drive bases on Linux
+title: Cammus, Asetek and other direct drive bases on Linux
 nav: Other wheel bases
-order: 7
+order: 8
 status: untested
-summary: Cammus C5 and C12, Asetek, VRS DirectForce Pro, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
+summary: Cammus C5 and C12, Asetek, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
 description: >-
   Force feedback on Linux for Cammus C5 and C12, Asetek Invicta, Forte, La Prima and Tony Kanaan,
-  VRS DirectForce Pro, FFBeast, Turtle Beach VelocityOne Race and OpenFFBoard wheel bases, set
-  up by SimRig.
+  FFBeast, Turtle Beach VelocityOne Race and OpenFFBoard wheel bases, set up by SimRig.
 lede: >-
   Wheel bases that speak the standard force feedback protocol work on Linux with one driver.
   SimRig sets it up, shows them live and sets their strength.
@@ -20,7 +19,6 @@ card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in L
 |---|---|
 | Cammus | C5, C12 |
 | Asetek | Invicta, Forte, La Prima, Tony Kanaan |
-| VRS | DirectForce Pro |
 | Turtle Beach | VelocityOne Race |
 | Open source | FFBeast, OpenFFBoard |
 {: .table-scroll}

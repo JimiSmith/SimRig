@@ -117,7 +117,7 @@ impl<D: HasHid> Pedals for PedalSet<D> {
     fn position(&mut self, pedal: PedalRole) -> Support<Axis> {
         let d = self.device.borrow();
         let d = d.hid();
-        if let Some(u) = d.unbound() {
+        if let Some(u) = d.unreadable() {
             return Support::Unsupported(u);
         }
         let Some(mapped) = d.pedal_map.pedals.get(pedal.key()).copied() else {

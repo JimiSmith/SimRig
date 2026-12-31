@@ -45,7 +45,7 @@ impl PidffDevice {
 
     /// Why force feedback does not work, if it does not.
     pub fn no_force(&self) -> Option<Unsupported> {
-        if let Some(u) = self.hid.unbound() {
+        if let Some(u) = self.hid.unreadable() {
             return Some(u);
         }
         (!self.hid.inputs.force_feedback()).then(|| {

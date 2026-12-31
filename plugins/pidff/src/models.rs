@@ -37,13 +37,6 @@ pub const MODELS: &[Model] = &[
         "asetek/tony-kanaan",
         900,
     ),
-    base(
-        0x0483,
-        0xa355,
-        "VRS DirectForce Pro",
-        "vrs/directforce-pro",
-        900,
-    ),
     base(0x045b, 0x59d7, "FFBeast Wheel", "ffbeast/wheel", 900),
     base(
         0x10f5,

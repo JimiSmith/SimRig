@@ -294,6 +294,7 @@ impl App {
             Some(s) if s.needs_reboot => "Driver needs a restart",
             Some(s) if s.installed && plugin.driver_update.is_some() => "Driver update available",
             Some(s) if s.installed => return Vec::new(),
+            Some(s) if s.needs_only_access() => "Needs access",
             _ => "Driver not installed",
         };
         vec![ChipData {

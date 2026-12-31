@@ -28,3 +28,6 @@
 [submodule "plugins/moza/boxflat"]
 	path = plugins/moza/boxflat
 	url = https://github.com/Lawstorant/boxflat
+[submodule "plugins/vrs/driver/universal-pidff"]
+	path = plugins/vrs/driver/universal-pidff
+	url = https://github.com/JacKeTUs/universal-pidff

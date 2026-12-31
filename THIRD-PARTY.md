@@ -8,7 +8,7 @@ each under its own license.
 | Component | Where | Authors | License | Version |
 |---|---|---|---|---|
 | [hid-fanatecff](https://github.com/gotzl/hid-fanatecff): Linux kernel driver for Fanatec devices | `plugins/fanatec/driver/hid-fanatecff` (git submodule) | Matthias Gorzellik (gotzl) and contributors | GPL-2.0 ([LICENSE](plugins/fanatec/driver/hid-fanatecff/LICENSE)) | see [`hid-fanatecff.version`](plugins/fanatec/driver/hid-fanatecff.version) |
-| [universal-pidff](https://github.com/JacKeTUs/universal-pidff): Linux kernel driver for direct drive bases (Moza and others), upstream in Linux 6.15 | `plugins/moza/driver/universal-pidff`, `plugins/pxn/driver/universal-pidff` and `plugins/pidff/driver/universal-pidff` (git submodules) | Oleg Makarenko (JacKeTUs), Tomasz Pakuła and contributors | GPL-2.0 ([LICENSE](plugins/moza/driver/universal-pidff/LICENSE)) | see [`universal-pidff.version`](plugins/moza/driver/universal-pidff.version) |
+| [universal-pidff](https://github.com/JacKeTUs/universal-pidff): Linux kernel driver for direct drive bases (Moza and others), upstream in Linux 6.15 | `plugins/moza/driver/universal-pidff`, `plugins/pxn/driver/universal-pidff`, `plugins/vrs/driver/universal-pidff` and `plugins/pidff/driver/universal-pidff` (git submodules) | Oleg Makarenko (JacKeTUs), Tomasz Pakuła and contributors | GPL-2.0 ([LICENSE](plugins/moza/driver/universal-pidff/LICENSE)) | see [`universal-pidff.version`](plugins/moza/driver/universal-pidff.version) |
 | [new-lg4ff](https://github.com/berarma/new-lg4ff): Linux kernel driver for the Logitech G29 family | `plugins/logitech/driver/new-lg4ff` (git submodule) | Bernat Arlandis (berarma), Simon Wood and the authors of the kernel's hid-logitech | GPL-2.0 ([LICENSE](plugins/logitech/driver/new-lg4ff/LICENSE)) | see [`new-lg4ff.version`](plugins/logitech/driver/new-lg4ff.version) |
 | [logitech-trueforce-linux-driver](https://github.com/mescon/logitech-trueforce-linux-driver): Linux kernel driver for the Logitech G PRO and RS50 | `plugins/logitech/driver/logitech-trueforce` (git submodule; the packages ship only its kernel module, `mainline/`, and its license) | mescon and contributors (see its CREDITS.md), on the kernel's hid-logitech-hidpp | GPL-2.0-only ([COPYING](plugins/logitech/driver/logitech-trueforce/COPYING)) | see [`logitech-trueforce.version`](plugins/logitech/driver/logitech-trueforce.version) |
 | [hid-tmff2](https://github.com/Kimplul/hid-tmff2): Linux kernel driver for Thrustmaster wheels, with [hid-tminit](https://github.com/scarburato/hid-tminit) (its nested submodule) | `plugins/thrustmaster/driver/hid-tmff2` (git submodule) | Kim Kuparinen (Kimplul), Dario Pagani (scarburato) and contributors | GPL-2.0-or-later, as its sources declare (the repository's [LICENSE](plugins/thrustmaster/driver/hid-tmff2/LICENSE) file is GPL-3.0) | see [`hid-tmff2.version`](plugins/thrustmaster/driver/hid-tmff2.version) |
@@ -48,7 +48,8 @@ reaches GitHub with rustls and Mozilla's root certificates (webpki-roots, CDLA-P
 
 ## Trademarks
 
-Product and brand names (such as Fanatec, Moza, Logitech, Thrustmaster, PXN, Simagic) belong to their owners and
+Product and brand names (such as Fanatec, Moza, Logitech, Thrustmaster, PXN, Simagic, VRS) belong to their owners and
 are used only to say which hardware SimRig works with. SimRig is not affiliated with, endorsed
-by or sponsored by any of them. The device drawings in the app are generic and represent no
-manufacturer's product.
+by or sponsored by any of them. The app's own device drawings are generic and represent no
+manufacturer's product; a plugin's picture of a model is drawn for SimRig, without the
+manufacturer's logo.

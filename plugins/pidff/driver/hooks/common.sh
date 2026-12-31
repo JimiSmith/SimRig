@@ -8,7 +8,7 @@ SOURCE="$SIMRIG_DRIVER_DIR/universal-pidff"
 DATA="${SIMRIG_DRIVER_DATA:?}"
 RULES=71-simrig-pidff.rules
 # The bases hid-universal-pidff drives (hid-ids.h), as "vendor:product" pairs.
-BASES="3416:0301 3416:0302 2433:f300 2433:f301 2433:f303 2433:f306 0483:a355 045b:59d7 10f5:7077"
+BASES="3416:0301 3416:0302 2433:f300 2433:f301 2433:f303 2433:f306 045b:59d7 10f5:7077"
 
 for recipe in prereq status dkms secureboot udev module; do
     . "$SIMRIG_DRIVER_DIR/recipes/$recipe.sh"

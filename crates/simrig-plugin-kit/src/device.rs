@@ -141,6 +141,15 @@ impl HidDevice {
             .then(|| Unsupported::new(Reason::NeedsDriver).with_detail(self.binding.unbound))
     }
 
+    /// Why nothing can be read or sent through the input node, if so: no driver handles the
+    /// device, or the node does not open.
+    pub fn unreadable(&self) -> Option<Unsupported> {
+        self.unbound().or_else(|| {
+            let why = self.inputs.error()?;
+            Some(Unsupported::new(Reason::Unavailable).with_detail(why))
+        })
+    }
+
     /// The kernel driver bound to the HID device.
     pub fn driver(&self) -> Option<String> {
         let link = std::fs::read_link(self.hid.as_ref()?.join("driver")).ok()?;
@@ -169,7 +178,7 @@ impl HidDevice {
 
     /// The steering angle in degrees for a rotation of `range` (centred at 0).
     pub fn angle(&self, range: f64) -> Support<Degrees> {
-        if let Some(u) = self.unbound() {
+        if let Some(u) = self.unreadable() {
             return Support::Unsupported(u);
         }
         let axis = self
@@ -177,8 +186,7 @@ impl HidDevice {
             .and_then(|code| self.inputs.axes().get(&code).copied());
         let Some(axis) = axis else {
             return Support::Unsupported(
-                Unsupported::new(Reason::Unavailable)
-                    .with_detail(self.inputs.error().unwrap_or("No steering axis.")),
+                Unsupported::new(Reason::Unavailable).with_detail("No steering axis."),
             );
         };
         Support::Supported((axis.unit() - 0.5) * range)

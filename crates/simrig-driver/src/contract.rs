@@ -68,6 +68,7 @@ pub struct PrivilegedOp {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DriverStatus {
     pub installed: bool,
+    /// The driver works: it runs, or loads by itself with the device.
     #[serde(default)]
     pub active: bool,
     #[serde(default)]
@@ -85,6 +86,14 @@ pub struct DriverStatus {
     pub user_access: Option<bool>,
     #[serde(default)]
     pub message: Option<String>,
+}
+
+impl DriverStatus {
+    /// The driver works already, without SimRig: installing only gives the user and games access to
+    /// the devices.
+    pub fn needs_only_access(&self) -> bool {
+        !self.installed && self.active
+    }
 }
 
 pub(crate) fn valid_id(id: &str) -> bool {

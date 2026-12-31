@@ -139,6 +139,28 @@ fn without_the_module_there_is_no_force_feedback() {
     assert!(reason(&mut host, &base, "ffb_strength").contains("does not take it"));
 }
 
+/// The input node is there but does not open: the reason is that, not the driver.
+#[test]
+fn a_base_that_does_not_open_says_why() {
+    let env = env("denied");
+    env.plug(
+        "1-6",
+        0x3416,
+        0x0302,
+        "CAMMUS C12",
+        "1-6:1.0/0003:3416:0302.0005",
+        Some("hid-universal-pidff"),
+    );
+    let mut host = env.start();
+    until(&mut host, "base and rim", |h| h.components().len() == 2);
+    let base = host.find("base").unwrap().address.clone();
+    let why = reason(&mut host, &base, "angle");
+    assert!(why.contains("input node"), "{why}");
+    for item in ["test_effect", "stop_force", "ffb_strength"] {
+        assert_eq!(reason(&mut host, &base, item), why, "{item}");
+    }
+}
+
 /// The manifest claims exactly the plugin's models.
 #[test]
 fn manifest_matches_the_models() {
