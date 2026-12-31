@@ -4,7 +4,7 @@ nav: Other wheel bases
 order: 7
 status: partial
 tested: a VRS DirectForce Pro base (force feedback test) and its pedals (brake and throttle)
-summary: Cammus C5 and C12, Asetek, VRS DirectForce Pro, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
+summary: Cammus C5 and C12, Asetek, VRS DirectForce Pro and R295, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
 description: >-
   Force feedback on Linux for Cammus C5 and C12, Asetek Invicta, Forte, La Prima and Tony Kanaan,
   VRS DirectForce Pro, FFBeast, Turtle Beach VelocityOne Race and OpenFFBoard wheel bases, set
@@ -21,7 +21,7 @@ card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in L
 |---|---|
 | Cammus | C5, C12 |
 | Asetek | Invicta, Forte, La Prima, Tony Kanaan |
-| VRS | DirectForce Pro, and its pedals on their own USB |
+| VRS | DirectForce Pro, and its pedals on their own USB; R295 steering wheel (untested) |
 | Turtle Beach | VelocityOne Race |
 | Open source | FFBeast, OpenFFBoard |
 {: .table-scroll}
@@ -47,4 +47,6 @@ kernel's own driver.
   for Cammus and Turtle Beach, 900° for the others).
 - Pedals on the base, and the VRS pedals, are set up by moving them. The VRS ones must be mapped
   again when they are plugged into their controller differently.
-- The driver does not say which rim is mounted.
+- The driver does not say which rim is mounted on a base.
+- The VRS R295 is untested: live buttons and analog paddles only. Its own settings (LEDs, clutch
+  mode, rotary modes) are not supported yet.

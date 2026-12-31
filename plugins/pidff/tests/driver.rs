@@ -107,6 +107,37 @@ fn a_device_games_do_not_list_needs_only_access() {
     assert!(status.needs_only_access(), "{status:?}");
 }
 
+/// udev gives a rim to the user and games by itself, and it needs no module.
+#[test]
+fn a_rim_alone_needs_nothing() {
+    for (name, module) in [("rim", true), ("rim-old-kernel", false)] {
+        let sb = sandbox(name);
+        if module {
+            sb.module("hid-universal-pidff", "", true);
+        }
+        sb.plug(0x0483, 0xa44c, Some("hid-generic"));
+        add_input_node(&sb, 0xa44c, 25, Listed::Joystick);
+        let status = sb.status();
+        assert!(status.provided_by_system, "{name}: {status:?}");
+        assert_eq!(status.user_access, Some(true));
+        assert!(!status.needs_only_access());
+    }
+}
+
+#[test]
+fn a_rim_does_not_hide_what_a_base_needs() {
+    let sb = sandbox("rim-and-base");
+    sb.plug(0x0483, 0xa44c, Some("hid-generic"));
+    add_input_node(&sb, 0xa44c, 25, Listed::Joystick);
+    sb.plug(0x0483, 0xa355, Some("hid-generic"));
+    add_input_node(&sb, 0xa355, 23, Listed::No);
+    let status = sb.status();
+    assert!(
+        !status.installed && !status.provided_by_system,
+        "{status:?}"
+    );
+}
+
 #[test]
 fn without_devices_access_is_not_known() {
     let sb = kernel_sandbox("absent");
@@ -195,16 +226,22 @@ fn bases_agree_with_the_module() {
         .collect();
     let common = fs::read_to_string(Path::new(DRIVER).join("hooks/common.sh")).unwrap();
     let bases = common.lines().find(|l| l.starts_with("BASES=")).unwrap();
-    let others = common.lines().find(|l| l.starts_with("DEVICES=")).unwrap();
+    let others = common.lines().find(|l| l.starts_with("COVERED=")).unwrap();
+    let all = common.lines().find(|l| l.starts_with("DEVICES=")).unwrap();
     let rules = fs::read_to_string(Path::new(DRIVER).join("udev/71-simrig-pidff.rules")).unwrap();
     for m in simrig_plugin_pidff::models::MODELS {
         let pair = format!("{:04x}:{:04x}", m.vid, m.pid);
+        // udev already lists a rim as a joystick and gives it to the user.
+        if matches!(m.kind, Kind::Rim { .. }) {
+            assert!(all.contains(&pair), "{pair} not in DEVICES");
+            continue;
+        }
         assert!(
             rules.contains(&format!("{:04x}", m.pid)),
             "{pair} not in the rules"
         );
         if m.kind == Kind::Pedals || m.vid == 0x1209 {
-            assert!(others.contains(&pair), "{pair} not in DEVICES");
+            assert!(others.contains(&pair), "{pair} not in COVERED");
             continue;
         }
         let pid = defines

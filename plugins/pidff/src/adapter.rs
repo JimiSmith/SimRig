@@ -1,5 +1,6 @@
 //! The adapter: devices on the standard force feedback protocol as components. A base gives a
-//! wheel base, its rim and the pedals plugged into it (once mapped); a USB pedal set gives pedals.
+//! wheel base, its rim (if it comes through the base) and the pedals plugged into it (once mapped);
+//! a USB pedal set gives pedals; a USB rim gives a steering wheel.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -54,19 +55,24 @@ impl PidffAdapter {
 
     fn components(device: &Shared) -> Vec<AnyComponent> {
         let kind = device.borrow().model.kind;
+        let wheel = || {
+            AnyComponent::SteeringWheel(Box::new(Wheel {
+                device: device.clone(),
+            }))
+        };
         let mut list = match kind {
-            Kind::Base { range } => vec![
-                AnyComponent::WheelBase(Box::new(Base {
+            Kind::Base { range, has_rim } => {
+                let mut list = vec![AnyComponent::WheelBase(Box::new(Base {
                     device: device.clone(),
                     range: f64::from(range),
-                })),
-                AnyComponent::SteeringWheel(Box::new(Wheel {
-                    device: device.clone(),
-                })),
-            ],
+                }))];
+                list.extend(has_rim.then(wheel));
+                list
+            }
             Kind::Pedals => Vec::new(),
+            Kind::Rim { .. } => vec![wheel()],
         };
-        if !device.borrow().hid.pedal_map.pedals.is_empty() {
+        if kind.takes_pedals() && !device.borrow().hid.pedal_map.pedals.is_empty() {
             list.push(AnyComponent::Pedals(Box::new(crate::components::pedals(
                 device,
             ))));
@@ -120,6 +126,7 @@ impl Adapter for PidffAdapter {
     fn device_procedures(&mut self, device_id: &str) -> Vec<ProcedureDescriptor> {
         self.devices
             .get(device_id)
+            .filter(|(device, _)| device.borrow().model.kind.takes_pedals())
             .map(|(device, _)| vec![pedals::descriptor(device)])
             .unwrap_or_default()
     }
@@ -129,6 +136,9 @@ impl Adapter for PidffAdapter {
             .devices
             .get(device_id)
             .ok_or_else(|| Error::NotFound(format!("unknown device '{device_id}'")))?;
+        if !device.borrow().model.kind.takes_pedals() {
+            return Err(Error::NotFound(format!("no procedure '{id}'")));
+        }
         pedals::start(device, id)
     }
 

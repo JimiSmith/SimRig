@@ -6,7 +6,7 @@ use std::path::Path;
 
 use simrig_host::Target;
 use simrig_host::testing::{PluginEnv, reason, step, until};
-use simrig_model::{ComponentKind, Persistence, ProcedureState, Value};
+use simrig_model::{ComponentKind, ControlKind, Persistence, ProcedureState, RimShape, Value};
 
 fn env(name: &str) -> PluginEnv {
     PluginEnv::new(
@@ -154,13 +154,95 @@ fn a_base_that_does_not_open_says_why() {
         Some("hid-universal-pidff"),
     );
     let mut host = env.start();
-    until(&mut host, "base and rim", |h| h.components().len() == 2);
+    until(&mut host, "base", |h| h.components().len() == 1);
     let base = host.find("base").unwrap().address.clone();
     let why = reason(&mut host, &base, "angle");
     assert!(why.contains("input node"), "{why}");
     for item in ["test_effect", "stop_force", "ffb_strength"] {
         assert_eq!(reason(&mut host, &base, item), why, "{item}");
     }
+}
+
+/// VRS rims are USB devices of their own: the base has no buttons, so it gives no rim.
+#[test]
+fn a_vrs_base_has_no_rim() {
+    let env = env("vrs-base");
+    let hid = env.plug(
+        "1-8",
+        0x0483,
+        0xa355,
+        "VRS DirectForce Pro Wheel Base",
+        "1-8:1.0/0003:0483:A355.0007",
+        Some("hid-universal-pidff"),
+    );
+    env.input(&hid, "abs 0 32768 0 65535\nff gain autocenter\n");
+    let mut host = env.start();
+    until(&mut host, "base", |h| !h.components().is_empty());
+    assert_eq!(host.components().len(), 1);
+    assert_eq!(
+        host.components()[0].description.kind,
+        ComponentKind::WheelBase
+    );
+}
+
+/// The VRS R295 on its own USB: a rim with buttons and two analog paddles, and no pedals.
+#[test]
+fn a_vrs_r295_is_a_steering_wheel_only() {
+    let env = env("r295");
+    let hid = env.plug(
+        "1-9",
+        0x0483,
+        0xa44c,
+        "VRS R295 [USB]",
+        "1-9:1.0/0003:0483:A44C.0008",
+        Some("hid-generic"),
+    );
+    // Buttons of both ranges: BTN_JOYSTICK and BTN_TRIGGER_HAPPY.
+    env.input(
+        &hid,
+        "abs 0 65535 0 65535\nabs 1 0 0 65535\nkey 288 0\nkey 704 1\n",
+    );
+    let mut host = env.start();
+    until(&mut host, "rim", |h| !h.components().is_empty());
+    assert_eq!(host.components().len(), 1);
+    let rim = host.components()[0].clone();
+    assert_eq!(rim.description.kind, ComponentKind::SteeringWheel);
+    assert_eq!(rim.description.name, "VRS R295");
+    assert_eq!(rim.description.model.as_deref(), Some("vrs/r295"));
+    assert_eq!(rim.description.appearance.rim, Some(RimShape::Gt));
+    let controls: Vec<(ControlKind, u32, Option<&str>)> = rim
+        .description
+        .controls
+        .iter()
+        .map(|c| (c.kind, c.number, c.label.as_deref()))
+        .collect();
+    assert_eq!(
+        controls,
+        [
+            (ControlKind::Button, 1, Some("Left shifter")),
+            (ControlKind::Button, 2, Some("Funky L down")),
+            (ControlKind::Axis, 1, Some("Clutch")),
+            (ControlKind::Axis, 2, Some("Second clutch")),
+        ]
+    );
+    let inputs = host.read_inputs(&rim.address).unwrap();
+    assert_eq!(
+        inputs.get("buttons"),
+        Some(&Value::Buttons(vec![false, true]))
+    );
+    assert_eq!(
+        inputs.get("analog_paddles"),
+        Some(&Value::Floats(vec![1.0, 0.0]))
+    );
+
+    // Its axes are never pedals: nothing offers to map them.
+    assert!(rim.description.procedures.is_empty());
+    let target = Target::Device {
+        plugin: "pidff".into(),
+        device: "usb-0483-a44c".into(),
+    };
+    assert!(host.procedures(&target).unwrap().is_empty());
+    assert!(host.start_procedure(&target, "map-pedals").is_err());
 }
 
 /// VRS pedals on their own USB: a pedal set, set up by pressing each pedal.

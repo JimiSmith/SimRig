@@ -22,6 +22,9 @@ ours)
 *)
     if [ -f "$DATA/dev-installed" ]; then
         status_json true false "$VERSION" false false "$access" "Development install: nothing is installed."
+    elif ! $installed && only_self_sufficient; then
+        status_json true "$active" "" false true "$access" \
+            "The devices plugged in need no driver: nothing to install."
     elif [ "$1" != none ] && ! $installed && [ "$(check_devices node_ready)" = true ]; then
         status_json true "$active" "${2:-}" false true "$access" \
             "hid-universal-pidff and access to the devices are already there: nothing to install."

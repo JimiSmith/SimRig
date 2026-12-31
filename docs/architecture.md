@@ -1234,10 +1234,19 @@ can change with how the pedals are plugged into their controller. The controller
 each port in its calibration, which SimRig does not read: they are mapped by pressing each one, and
 again when they are plugged in differently.
 
-udev lists neither VRS device as a joystick: the base has axes and no buttons, and three axes alone
-pass for an accelerometer. Games then find neither and the user gets no access, so the driver's rules
-mark both. Where the module and that access are already there (the kernel's module and a rule of the
-user, for example), `status` reports the driver as provided by the system and nothing is installed.
+The VRS R295 rim (`0483:a44c`) is a USB device of its own, so the VRS base gives no rim. It is a
+steering wheel of the same plugin: its buttons, named from its manual, and two axes, which are its
+clutch paddles and never offered as pedals. In its dual clutch mode both paddles move the first
+axis. Its descriptor declares 128 buttons, but the kernel's input interface gives only 80 of them;
+the 70 that the manual names are all there. Its own settings (LEDs, clutch mode, rotary modes) are
+not supported yet.
+
+udev lists neither the VRS base nor the pedals as a joystick: the base has axes and no buttons, and
+three axes alone pass for an accelerometer. Games then find neither and the user gets no access, so
+the driver's rules mark both. Where the module and that access are already there (the kernel's
+module and a rule of the user, for example), `status` reports the driver as provided by the system
+and nothing is installed. udev lists the rim and gives it to the user by itself, and it needs no
+module: with only the rim plugged in, `status` reports the same.
 Confirmed on real hardware: a VRS DirectForce Pro base (force feedback test) and its pedals (brake
 and throttle, mapped by pressing them).
 

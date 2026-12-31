@@ -10,7 +10,10 @@ RULES=71-simrig-pidff.rules
 # The bases hid-universal-pidff drives (hid-ids.h), as "vendor:product" pairs.
 BASES="3416:0301 3416:0302 2433:f300 2433:f301 2433:f303 2433:f306 0483:a355 045b:59d7 10f5:7077"
 # Every device the udev rules cover, as "vendor:product" pairs.
-DEVICES="$BASES 1209:ffb0 0483:a3be"
+COVERED="$BASES 1209:ffb0 0483:a3be"
+# Every device of the plugin. udev gives the VRS rim to the user and games by itself, and the
+# kernel's generic driver drives it.
+DEVICES="$COVERED 0483:a44c"
 
 for recipe in prereq status dkms secureboot udev module; do
     . "$SIMRIG_DRIVER_DIR/recipes/$recipe.sh"
@@ -55,6 +58,12 @@ check_devices() {
         passed=true
     done
     echo "$passed"
+}
+
+# true when the devices plugged in work already and none needs SimRig's rules or module.
+only_self_sufficient() {
+    [ "$(check_devices node_ready)" = true ] &&
+        [ "$(DEVICES=$COVERED check_devices node_ready)" = null ]
 }
 
 # The bases start again, as if replugged: the module just built takes them.

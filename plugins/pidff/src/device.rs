@@ -43,7 +43,7 @@ impl PidffDevice {
         let key = format!("{:04x}-{:04x}", model.vid, model.pid);
         let steering = match model.kind {
             Kind::Base { .. } => Some(STEERING),
-            Kind::Pedals => None,
+            Kind::Pedals | Kind::Rim { .. } => None,
         };
         let hid = HidDevice::new(id, usb, binding, config, &key, steering);
         Self { hid, model }
