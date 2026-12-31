@@ -1,18 +1,16 @@
 ---
-title: Cammus, Asetek, VRS and other direct drive bases on Linux
+title: Cammus, Asetek and other direct drive bases on Linux
 nav: Other wheel bases
-order: 7
-status: partial
-tested: a VRS DirectForce Pro base (force feedback test), its pedals (brake and throttle) and an R295 steering wheel (buttons and clutch)
-summary: Cammus C5 and C12, Asetek, VRS DirectForce Pro and R295, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
+order: 8
+status: untested
+summary: Cammus C5 and C12, Asetek, FFBeast, Turtle Beach VelocityOne Race, OpenFFBoard
 description: >-
   Force feedback on Linux for Cammus C5 and C12, Asetek Invicta, Forte, La Prima and Tony Kanaan,
-  VRS DirectForce Pro, FFBeast, Turtle Beach VelocityOne Race and OpenFFBoard wheel bases, set
-  up by SimRig.
+  FFBeast, Turtle Beach VelocityOne Race and OpenFFBoard wheel bases, set up by SimRig.
 lede: >-
   Wheel bases that speak the standard force feedback protocol work on Linux with one driver.
   SimRig sets it up, shows them live and sets their strength.
-card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in Linux from 6.15", tested: "VRS DirectForce Pro, its pedals and the R295" }
+card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in Linux from 6.15", tested: "Not yet" }
 ---
 
 ## Models
@@ -21,7 +19,6 @@ card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in L
 |---|---|
 | Cammus | C5, C12 |
 | Asetek | Invicta, Forte, La Prima, Tony Kanaan |
-| VRS | DirectForce Pro, and its pedals on their own USB; R295 steering wheel |
 | Turtle Beach | VelocityOne Race |
 | Open source | FFBeast, OpenFFBoard |
 {: .table-scroll}
@@ -45,8 +42,5 @@ kernel's own driver.
 - Rotation, centering and the rest of the base's settings stay in its own software or on the
   base: SimRig cannot change them. The steering angle is shown over a typical rotation (1080°
   for Cammus and Turtle Beach, 900° for the others).
-- Pedals on the base, and the VRS pedals, are set up by moving them. The VRS ones must be mapped
-  again when they are plugged into their controller differently.
-- The driver does not say which rim is mounted on a base.
-- The VRS R295 gives its live buttons and clutch only. Its own settings (LEDs, clutch
-  mode, rotary modes) are not supported yet.
+- Pedals on the base are set up by moving them.
+- The driver does not say which rim is mounted.

@@ -2,12 +2,13 @@
 
 How a VRS DirectForce Pro base gives and takes its settings. VRS does not document it: this comes
 from reading a base (`0483:a355`, hardware 4.0, firmware and bootloader 1.27) and from studying how
-the official app, VRS One 1.0.15.6, talks to it. SimRig does not use it yet.
+the official app, VRS One 1.0.15.6, talks to it. The `vrs` plugin uses it (`plugins/vrs/src`:
+`protocol.rs`, `profile.rs`, `control.rs`, `settings.rs`).
 
 Each part says how sure it is:
 
 - **Confirmed**: seen on the base above.
-- **From the app**: how VRS One does it; never sent to a base by SimRig.
+- **From the app**: how VRS One does it; not seen on a base.
 
 `scripts/vrs-settings-probe.py` reads and prints a base's settings. It only sends the read requests
 and refuses the others.
@@ -51,7 +52,7 @@ unlock, after an error too.
 | `0x15` | read the calibration header | not studied | from the app |
 | `0x17` | read a calibration profile | answer: the schema's `Calibration` | from the app |
 | `0x03` | write the header | `SettingsHeader` | from the app |
-| `0x05` | save a profile in the base's memory | `SettingsProfile` | from the app |
+| `0x05` | keep a profile; the last one makes the base write its memory | `SettingsProfile` | confirmed |
 | `0x09`, `0x0d` | stop, save a calibration | not studied | from the app |
 | `0x16`, `0x18` | write the calibration header, a calibration profile | not studied | from the app |
 | `0x0f` | the schema's `Commands`: **a constant force**, a soft end stop | `Commands` | from the app |
@@ -59,16 +60,23 @@ unlock, after an error too.
 | `0x11` | **enter the bootloader**, for a firmware update | not studied | from the app |
 | `0x1b` | the schema's `TorqueLimitOperations` | not studied | from the app |
 
-Code that talks to a base should list the commands it may send, as the probe does, and never include
-`0x0f`, `0x10`, `0x11` or `0x1b`: they move the motor, erase the settings, stop the base from
-working as a wheel, or change its torque limit, which VRS unlocks with a code.
+Code that talks to a base should list the commands it may send, as the probe and the plugin do, and
+never include `0x0f`, `0x10`, `0x11` or `0x1b`: they move the motor, erase the settings, stop the
+base from working as a wheel, or change its torque limit, which VRS unlocks with a code.
 
 Applying and discarding were tried on the active profile, with its damping one higher: read again,
 the profile had the new damping and nothing else changed; after the discard it was as before. The
 header was not written.
 
-The app locks, writes the header, writes every profile with `0x06` or `0x05`, then unlocks. It
-applies a change with `0x06` while the user tries it and saves it with `0x05`.
+The app locks, writes the header, writes every profile from the first to the last with `0x06` or
+`0x05`, then unlocks. It applies a change with `0x06` while the user tries it and saves it with
+`0x05`. After writing a calibration it sends one `0x05` more, with the last profile, and calls that
+a flash flush.
+
+The base writes its memory when it gets the last profile (number `num_profiles` less 1) with `0x05`.
+Confirmed with 7 profiles, number 4 active and its damping one higher: sent alone, it was lost when
+the base was switched off; followed by the last profile, as the base had it, it was kept and no
+other profile changed. The header does not have to be written.
 
 ## The base describes itself (confirmed)
 
@@ -89,7 +97,7 @@ not with an error: read `num_profiles` first. Profile 0 is named "Default".
 
 ## Settings (confirmed on firmware 1.27)
 
-The 28 settings of a profile. The last column is where each could go in SimRig (architecture §3.2);
+The 28 settings of a profile. The last column is where each is in SimRig (architecture §3.2);
 "custom" is a setting of the plugin. The values read from a base are the ones VRS One shows for the
 same profile.
 
@@ -97,7 +105,7 @@ same profile.
 |---|---|---|---|
 | 3 | `rotationDegrees` | 180 to 2160 | `rotation`, and the angle's real range |
 | 6 | `ffbForce` | 0 to 100 % of the torque limit | `ffb_strength` |
-| 7 | `smoothing` | 0 to 10 | custom |
+| 7 | `smoothing` | 0 to 10: none, legacy 1 to 4, responsive 1 and 2, optimal, soft 1 to 3 | custom |
 | 8 | `damping` | 0 to 100 | `natural_damper` |
 | 9 | `friction` | 0 to 100 | `natural_friction` |
 | 10 | `inertia` | 0 to 100 | `natural_inertia` |
@@ -121,17 +129,23 @@ same profile.
 | 36 | `stepBandDamping` | 0 to 40 dB | custom |
 | 37 | `LowPassCutoffFreq` | 5 to 1000 Hz | custom; 1000 turns it off |
 
+The base makes `softEndStopDegrees` as narrow as `rotationDegrees` when a profile has it wider, and
+does not widen it again with the rotation: a program that lowers the rotation for a moment has to
+send both back.
+
 The schema's `Calibration` has one setting, `centerOffset` (2).
+
+Which settings a `filterMode` uses, from the app, which hides the others: `smoothing` and `slewRate`
+only in the legacy mode, 31 to 37 only in the advanced one, none of them in the basic one, and
+`smoothingType` never.
 
 ## Not known yet
 
-- Whether saving (`0x05`) and writing the header (`0x03`) work as the app's code suggests: neither
-  was sent.
+- Whether one `0x05` is enough when the active profile is also the last one, as the rule above
+  suggests: it was tried with number 4 of 7 only.
+- Whether writing the header (`0x03`) works as the app's code suggests: it was not sent.
 - Whether a profile written with some settings missing keeps their values or resets them. Until that
   is known, read the whole profile, change it and write it back whole.
-- Which settings each `filterMode` uses. In the advanced mode the app shows 31 to 37, and neither
-  `smoothing` nor `slewRate`; the other modes were not looked at.
-- Whether the values of `smoothing` have the names listed for `smoothingType` (both go to 10).
 - What the header's `config_byte_a` means.
 - The vendor bytes of the live report `0x01`, sent 1000 times a second: bytes 6 to 9 count
   milliseconds, the rest is not decoded.

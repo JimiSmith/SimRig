@@ -1,9 +1,9 @@
 //! What the rims' buttons are.
 
-/// The VRS R295's, by HID button number, from the "Buttons mapping" drawing of its manual (v2.1).
+/// The R295's, by HID button number, from the "Buttons mapping" drawing of its manual (v2.1).
 /// Each rotary has a mode, set in VRS One: a button per position, or two for the direction (its 7th
 /// and 8th). Short, to fit the button tiles: L, C and R are sides.
-pub const VRS_R295: &[(u16, &str)] = &[
+pub const R295: &[(u16, &str)] = &[
     (1, "Left shifter"),
     (2, "Right shifter"),
     (3, "Push 1"),
@@ -106,18 +106,17 @@ mod tests {
 
     #[test]
     fn every_r295_button_is_named_once() {
-        let numbers: Vec<u16> = VRS_R295.iter().map(|(n, _)| *n).collect();
+        let numbers: Vec<u16> = R295.iter().map(|(n, _)| *n).collect();
         assert_eq!(numbers, (1..=70).collect::<Vec<u16>>());
-        let names: std::collections::BTreeSet<&str> = VRS_R295.iter().map(|(_, n)| *n).collect();
-        assert_eq!(names.len(), VRS_R295.len());
+        let names: std::collections::BTreeSet<&str> = R295.iter().map(|(_, n)| *n).collect();
+        assert_eq!(names.len(), R295.len());
     }
 
     #[test]
     fn the_r295_rotaries_have_the_same_names_but_for_the_side() {
         let positions = |side: &str| -> Vec<&str> {
             let prefix = format!("Rotary {side} ");
-            VRS_R295
-                .iter()
+            R295.iter()
                 .filter_map(|(_, name)| name.strip_prefix(&prefix))
                 .collect()
         };

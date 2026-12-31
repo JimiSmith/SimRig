@@ -1,0 +1,26 @@
+[package]
+name = "simrig-plugin-vrs"
+description = "simrig plugin for VRS DirectForce Pro: the base with its own settings, the pedals and the R295 steering wheel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "simrig-plugin-vrs"
+path = "src/bin/adapter.rs"
+
+[dependencies]
+# Without the default features: talks to hidraw in Rust, without the C library.
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
+signal-hook = { version = "0.4", default-features = false }
+simrig-plugin-kit.workspace = true
+simrig-plugin-sdk.workspace = true
+
+[dev-dependencies]
+simrig-driver = { workspace = true, features = ["testing"] }
+simrig-host = { workspace = true, features = ["testing"] }
+simrig-model.workspace = true
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 ---
 title: USB shifters and handbrakes on Linux
 nav: USB shifters and handbrakes
-order: 8
+order: 9
 status: full
 summary: Any USB shifter (H-pattern or sequential) or handbrake, even without a brand or rejected by the kernel
 description: >-

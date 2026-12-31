@@ -1,0 +1,17 @@
+id = "vrs"
+name = "VRS"
+version = "0.1.0"
+api = 1
+exec = "simrig-plugin-vrs"
+driver = "driver/driver.toml"
+# Confirmed on real hardware; the app marks the other models as untested.
+tested = ["vrs/directforce-pro", "vrs/directforce-pro-pedals", "vrs/r295"]
+description = "VRS DirectForce Pro: the wheel base with its own settings, and its pedals; and the R295 steering wheel. Force feedback through the kernel."
+
+# The devices of src/models.rs; a test keeps them in step.
+[match]
+usb = [
+    { vid = 0x0483, pid = 0xa355 }, # DirectForce Pro
+    { vid = 0x0483, pid = 0xa3be }, # DirectForce Pro Pedals
+    { vid = 0x0483, pid = 0xa44c }, # R295
+]

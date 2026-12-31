@@ -1,5 +1,5 @@
-//! The devices as standard components: inputs and force feedback through the kernel; the strength
-//! and centering spring through its input interface (the devices' own settings stay in their
+//! The bases as standard components: inputs and force feedback through the kernel; the strength
+//! and centering spring through its input interface (the bases' own settings stay in their
 //! software).
 
 use simrig_plugin_kit::input::FfControl;
@@ -8,12 +8,7 @@ use simrig_plugin_kit::settings::{Place, Setting};
 use simrig_plugin_sdk::model::{Appearance, RimShape};
 use simrig_plugin_sdk::prelude::*;
 
-use crate::buttons::labels;
 use crate::device::{PidffDevice, Shared};
-use crate::models::Kind;
-
-/// A USB rim's clutch: both paddles move `ABS_X`. The R295 also declares `ABS_Y`, which rests.
-const PADDLES: [(u16, &str); 1] = [(0, "Clutch")];
 
 const OWN_SOFTWARE: &str = "Set it with the base's own software or on the base: SimRig cannot \
                             change it.";
@@ -46,8 +41,6 @@ const SETTINGS: &[Setting] = &[
 
 pub struct Base {
     pub device: Shared,
-    /// The rotation the steering angle is shown over, in degrees.
-    pub range: f64,
 }
 
 impl Component for Base {
@@ -65,10 +58,11 @@ impl Component for Base {
 
     fn custom_params(&mut self) -> Vec<CustomParam> {
         let d = self.device.borrow();
+        let range = f64::from(d.model.range);
         SETTINGS
             .iter()
             .enumerate()
-            .filter_map(|(order, s)| s.custom_param(&d.hid, self.range, order as i32))
+            .filter_map(|(order, s)| s.custom_param(&d.hid, range, order as i32))
             .collect()
     }
 
@@ -91,7 +85,8 @@ impl Component for Base {
 
 impl WheelBase for Base {
     fn angle(&mut self) -> Support<Degrees> {
-        self.device.borrow().hid.angle(self.range)
+        let d = self.device.borrow();
+        d.hid.angle(f64::from(d.model.range))
     }
 
     fn angular_velocity(&mut self) -> Support<f64> {
@@ -113,7 +108,7 @@ impl WheelBase for Base {
     fn param(&mut self, param: WheelBaseParam) -> Support<ParamSpec> {
         let d = self.device.borrow();
         match SETTINGS.iter().find(|s| s.place == Place::Standard(param)) {
-            Some(setting) => setting.spec(&d.hid, self.range),
+            Some(setting) => setting.spec(&d.hid, f64::from(d.model.range)),
             None => Support::Unsupported(Unsupported::not_in_driver().with_detail(OWN_SOFTWARE)),
         }
     }
@@ -152,18 +147,14 @@ impl WheelBase for Base {
     }
 }
 
-/// A rim: on its own USB, or with its buttons coming through the base.
+/// The rim: its buttons come through the base.
 pub struct Wheel {
     pub device: Shared,
 }
 
 impl Component for Wheel {
     fn controls(&mut self) -> Vec<Control> {
-        let d = self.device.borrow();
-        match d.model.kind {
-            Kind::Rim { buttons, .. } => d.hid.controls(&PADDLES, &labels(buttons)),
-            Kind::Base { .. } | Kind::Pedals => d.hid.controls(&[], &[]),
-        }
+        self.device.borrow().hid.controls(&[], &[])
     }
 
     fn id(&self) -> String {
@@ -171,26 +162,11 @@ impl Component for Wheel {
     }
 
     fn name(&self) -> String {
-        let model = self.device.borrow().model;
-        match model.kind {
-            Kind::Rim { .. } => model.name.into(),
-            Kind::Base { .. } | Kind::Pedals => format!("{} rim", model.name),
-        }
-    }
-
-    fn model(&self) -> Option<String> {
-        let model = self.device.borrow().model;
-        match model.kind {
-            Kind::Rim { .. } => model.model.map(Into::into),
-            Kind::Base { .. } | Kind::Pedals => None,
-        }
+        format!("{} rim", self.device.borrow().model.name)
     }
 
     fn appearance(&self) -> Appearance {
-        Appearance::rim(match self.device.borrow().model.kind {
-            Kind::Rim { shape, .. } => shape,
-            Kind::Base { .. } | Kind::Pedals => RimShape::Round,
-        })
+        Appearance::rim(RimShape::Round)
     }
 }
 
@@ -207,40 +183,20 @@ impl SteeringWheel for Wheel {
         d.hid.buttons()
     }
 
-    fn analog_paddles(&mut self) -> Support<Vec<f64>> {
-        let d = self.device.borrow();
-        match d.model.kind {
-            Kind::Rim { .. } => match d.hid.unreadable() {
-                Some(u) => Support::Unsupported(u),
-                None => d.hid.analog_paddles(&PADDLES.map(|(code, _)| code)),
-            },
-            Kind::Base { .. } | Kind::Pedals => Support::not_in_driver(),
-        }
-    }
-
     fn rim_id(&mut self) -> Support<String> {
-        let model = self.device.borrow().model;
-        match model.kind {
-            Kind::Rim { .. } => Support::Supported(model.name.into()),
-            Kind::Base { .. } | Kind::Pedals => Support::Unsupported(
-                Unsupported::not_in_driver()
-                    .with_detail("The driver does not say which rim is mounted."),
-            ),
-        }
+        Support::Unsupported(
+            Unsupported::not_in_driver()
+                .with_detail("The driver does not say which rim is mounted."),
+        )
     }
 }
 
-/// Pedals, once mapped: plugged into a base, or a pedal set on its own USB.
+/// The pedals plugged into the base, once mapped.
 pub fn pedals(device: &Shared) -> PedalSet<PidffDevice> {
-    let model = device.borrow().model;
-    let (name, id) = match model.kind {
-        Kind::Base { .. } => (format!("Pedals on the {}", model.name), None),
-        Kind::Pedals | Kind::Rim { .. } => (model.name.into(), model.model.map(Into::into)),
-    };
     PedalSet {
         device: device.clone(),
-        name,
-        model: id,
+        name: format!("Pedals on the {}", device.borrow().model.name),
+        model: None,
         notes: PedalNotes::default(),
     }
 }

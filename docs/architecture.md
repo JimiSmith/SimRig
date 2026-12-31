@@ -375,7 +375,7 @@ the facts behind it (nodes, drivers, versions), and the fix when one exists.
 | Finding | Checked | Fix |
 |---|---|---|
 | Games cannot read the device | its joystick input nodes open for the user (to write too when they take force feedback) | none: access is given to the user signed in at the computer |
-| Games do not list the device | udev marks one of its input nodes `ID_INPUT_JOYSTICK` (SDL, and so Proton, skips the others) | none here: a driver's rules can mark the devices udev gets wrong (the VRS ones, §11.5) |
+| Games do not list the device | udev marks one of its input nodes `ID_INPUT_JOYSTICK` (SDL, and so Proton, skips the others) | none here: a driver's rules can mark the devices udev gets wrong (the VRS ones, §11.7) |
 | Another driver handles it | the HID device is bound to the driver the plugin declares (`kernel_driver` in its manifest), when that driver is installed | installing the driver again, which reloads it and replugs the devices |
 | Another copy of the driver is loaded | the running module's `srcversion` is the one `modinfo` resolves, when SimRig installed the driver | none: the user removes the other copy, or uninstalls SimRig's |
 | Steam Input is on | Steam's own files: forced on for an installed game, or on for generic controllers | none: the setting is Steam's |
@@ -1217,8 +1217,8 @@ strength goes through the input interface, marked.
 ### 11.5 Standard force feedback bases
 
 Other bases speak the USB standard for force feedback (HID PID) and are in hid-universal-pidff's
-table: Cammus C5 and C12, Asetek Invicta, Forte, La Prima and Tony Kanaan, VRS DirectForce Pro,
-FFBeast, Turtle Beach VelocityOne Race; the OpenFFBoard works with the kernel's generic driver.
+table: Cammus C5 and C12, Asetek Invicta, Forte, La Prima and Tony Kanaan, FFBeast, Turtle Beach
+VelocityOne Race; the OpenFFBoard works with the kernel's generic driver.
 None has a known settings protocol, and the rotation lives in each brand's software: the
 `pidff` plugin gives their inputs, the force feedback test, and the strength and centering
 spring through the input interface (marked), and shows the steering angle over each model's
@@ -1227,28 +1227,6 @@ universal-pidff on kernels older than 6.15, shared with theirs. Any other device
 the plugin is taken as a generic base, shown over 900°, with force feedback from the kernel's
 generic driver (Linux 6.15), if its report descriptor declares force feedback; a device that
 does not (pedals, a handbrake) is refused with that reason. Tested end to end on a fake Cammus C5 and Asetek Forte.
-
-The VRS DirectForce Pro pedals, on their own USB (`0483:a3be`), are a pedal set of the same plugin:
-three axes without force feedback, on the kernel's generic HID driver. Which axis is which pedal
-can change with how the pedals are plugged into their controller. The controller keeps the pedal of
-each port in its calibration, which SimRig does not read: they are mapped by pressing each one, and
-again when they are plugged in differently.
-
-The VRS R295 rim (`0483:a44c`) is a USB device of its own, so the VRS base gives no rim. It is a
-steering wheel of the same plugin: its buttons, named from its manual, and one clutch axis, which
-both clutch paddles move and which is never offered as a pedal. Its descriptor declares 128
-buttons, but the kernel's input interface gives only 80 of them; the 70 that the manual names are
-all there. The plugin ships its own picture of it (§4.1). Its own settings (LEDs, clutch mode,
-rotary modes) are not supported yet.
-
-udev lists neither the VRS base nor the pedals as a joystick: the base has axes and no buttons, and
-three axes alone pass for an accelerometer. Games then find neither and the user gets no access, so
-the driver's rules mark both. Where the module and that access are already there (the kernel's
-module and a rule of the user, for example), `status` reports the driver as provided by the system
-and nothing is installed. udev lists the rim and gives it to the user by itself, and it needs no
-module: with only the rim plugged in, `status` reports the same.
-Confirmed on real hardware: a VRS DirectForce Pro base (force feedback test), its pedals (brake and
-throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
 
 ### 11.6 Simagic
 
@@ -1282,6 +1260,59 @@ vendor id is STMicroelectronics', shared with other devices: only its known id i
 Tested end to end on a fake EVO Pro and fake Alphas with either firmware. Confirmed on real
 hardware: an Alpha, an Alpha EVO Sport and an Alpha EVO (live inputs, rotation, force feedback
 and its settings, in games).
+
+### 11.7 VRS
+
+The `vrs` plugin has three devices, each on its own USB: the DirectForce Pro base (`0483:a355`), its
+pedals (`0483:a3be`) and the R295 rim (`0483:a44c`). The vendor id is STMicroelectronics', shared
+with other devices: only these ids are taken.
+
+**The base** speaks the USB standard for force feedback and is in hid-universal-pidff's table. It
+has no buttons and gives no rim. Its settings go over a HID feature report, with the protocol
+described in [`docs/protocols/vrs.md`](protocols/vrs.md): the plugin reads the active profile,
+changes one value in it and sends it back whole, so what SimRig does not show is kept. The base uses
+a change at once and forgets it without power; saving writes the profile to its memory, once for
+settings saved one right after the other, and sends the last profile after it, unchanged, because
+the base writes its memory when it gets that one. Rotation, force feedback strength, natural damper,
+friction and inertia are standard parameters; end stops, static force reduction, non-linearity, the
+force feedback filter, the centering spring and where each effect comes from (base, game or both)
+are custom ones. A setting that the filter mode in use ignores is disabled with that reason. The
+torque limit is shown only. The base narrows the software end stop with the rotation and never
+widens it again: the plugin remembers the one that was meant for that profile and sends it with the
+next rotation, so undoing a change or applying a preset gets both back.
+
+The commands that move the motor, erase the settings, start a firmware update or change the torque
+limit are not in the plugin's type of commands, so it cannot send them. Every operation locks the
+base and unlocks it, after an error too, and the adapter ignores Ctrl+C and a logout, which would
+stop it halfway: it ends when the app is gone. While another program holds the base (VRS One, the
+official app), the change fails with that reason. On a firmware too old for the settings, the force
+feedback strength goes through the input interface, marked. On one other than 1.27 the settings carry
+an unverified caveat.
+
+**The pedals** are three axes without force feedback, on the kernel's generic HID driver. Which axis
+is which pedal can change with how the pedals are plugged into their controller. The controller keeps
+the pedal of each port in its calibration, which SimRig does not read: they are mapped by pressing
+each one, and again when they are plugged in differently.
+
+**The R295** gives its buttons, named from its manual, and one clutch axis, which both clutch paddles
+move and which is never offered as a pedal. Its descriptor declares 128 buttons, but the kernel's
+input interface gives only 80 of them; the 70 that the manual names are all there. The plugin ships
+its own picture of it (§4.1). Its own settings (LEDs, clutch mode, rotary modes) are not supported
+yet.
+
+**The driver** is the one of the standard force feedback bases, with SimRig's udev rules for VRS:
+the bundled universal-pidff on kernels older than 6.15, shared with the other plugins. udev lists
+neither the base nor the pedals as a joystick: the base has axes and no buttons, and three axes alone
+pass for an accelerometer. Games then find neither and the user gets no access, so the rules mark
+both, and give access to the base's settings. Where the module and that access are already there (the
+kernel's module and a rule of the user, for example), `status` reports the driver as provided by the
+system and nothing is installed. udev lists the rim and gives it to the user by itself, and it needs
+no module: with only the rim plugged in, `status` reports the same.
+
+Tested end to end on a fake base that checks every message and answers it like the real one.
+Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
+rotation and software end stop changed, damping saved and kept without power), its pedals (brake and
+throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
 
 ## 12. Decisions
 

@@ -1,5 +1,5 @@
-//! One device attached to the plugin: its HID device (inputs, and a base's force feedback, through
-//! the kernel).
+//! One base attached to the plugin: its HID device (inputs and force feedback, through the
+//! kernel).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -8,11 +8,9 @@ use std::rc::Rc;
 use simrig_plugin_kit::device::{Binding, HasHid, HidDevice};
 use simrig_plugin_sdk::prelude::*;
 
-use crate::models::{Kind, Model};
+use crate::models::Model;
 
-const UNBOUND: &str = "The device has no HID driver bound: plug it in again.";
-/// The steering axis of the bases, `ABS_X`.
-const STEERING: u16 = 0;
+const UNBOUND: &str = "The base has no HID driver bound: plug it in again.";
 
 pub struct PidffDevice {
     pub hid: HidDevice,
@@ -41,11 +39,7 @@ impl PidffDevice {
             unbound: UNBOUND,
         };
         let key = format!("{:04x}-{:04x}", model.vid, model.pid);
-        let steering = match model.kind {
-            Kind::Base { .. } => Some(STEERING),
-            Kind::Pedals | Kind::Rim { .. } => None,
-        };
-        let hid = HidDevice::new(id, usb, binding, config, &key, steering);
+        let hid = HidDevice::new(id, usb, binding, config, &key, Some(0));
         Self { hid, model }
     }
 

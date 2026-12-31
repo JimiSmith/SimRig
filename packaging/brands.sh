@@ -1,12 +1,12 @@
 # The plugins SimRig ships, generic USB and the brands', with the driver sources each bundles: git
 # submodules in plugins/<plugin>/driver/<source>. Sourced by the staging and install scripts.
 
-BRANDS="generic-usb fanatec moza logitech thrustmaster pxn pidff simagic"
+BRANDS="generic-usb fanatec moza logitech thrustmaster pxn vrs pidff simagic"
 
 brand_sources() {
     case $1 in
     fanatec) echo hid-fanatecff ;;
-    moza | pxn | pidff) echo universal-pidff ;;
+    moza | pxn | vrs | pidff) echo universal-pidff ;;
     logitech) echo new-lg4ff logitech-trueforce ;;
     thrustmaster) echo hid-tmff2 hid-t150 ;;
     simagic) echo simagic-ff ;;
