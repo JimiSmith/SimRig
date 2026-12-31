@@ -39,12 +39,17 @@ driver. SimRig adds the access rules that games need to find the base and the pe
 - **End stops**, static force reduction and non-linearity.
 - **Test force feedback**, to check the base before opening a game.
 
+The first time, run **Set up the SimRig profile** on the screen of the base: it adds a profile for
+SimRig, as a copy of one that is there. SimRig switches the base to it each time it starts, and its
+presets switch between setups.
+
 A change is felt at once. It lasts until the base is switched off, unless it is saved: then the base
 keeps it, for other computers too.
 
 ## Limits
 
-- SimRig changes the active profile of the base. Profiles are created and chosen in VRS One.
+- SimRig changes only a profile of its own, `__SimRig__Generated`: the profiles made in VRS One stay
+  as they are. The other profiles are managed in VRS One.
 - The torque limit is shown, not changed. The center, the calibration, the firmware and the factory
   reset stay in VRS One.
 - While VRS One changes the base, SimRig refuses changes and says why.

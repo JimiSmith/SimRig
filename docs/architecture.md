@@ -1273,13 +1273,23 @@ described in [`docs/protocols/vrs.md`](protocols/vrs.md): the plugin reads the a
 changes one value in it and sends it back whole, so what SimRig does not show is kept. The base uses
 a change at once and forgets it without power; saving writes the profile to its memory, once for
 settings saved one right after the other, and sends the last profile after it, unchanged, because
-the base writes its memory when it gets that one. Rotation, force feedback strength, natural damper,
-friction and inertia are standard parameters; end stops, static force reduction, non-linearity, the
-force feedback filter, the centering spring and where each effect comes from (base, game or both)
-are custom ones. A setting that the filter mode in use ignores is disabled with that reason. The
-torque limit is shown only. The base narrows the software end stop with the rotation and never
-widens it again: the plugin remembers the one that was meant for that profile and sends it with the
-next rotation, so undoing a change or applying a preset gets both back.
+the base writes its memory when it gets that one.
+
+**SimRig changes only a profile of its own** in the base, `__SimRig__Generated`: those made in VRS
+One are read and copied, never written. A guided procedure adds it, after the others, as a copy of
+one that the user picks; until then the settings are disabled with that reason. The same procedure
+copies another profile to it later. SimRig finds it by its name, since a number changes when a
+profile before it is removed. It makes the base use it, and keep that choice, once each time the
+base is found: when another program chooses another profile after that, the settings are disabled
+with that reason until SimRig starts again. So setups are switched with SimRig's presets. If the
+base does not take a new choice, it gets back the one it had.
+
+Rotation, force feedback strength, natural damper, friction and inertia are standard parameters; end
+stops, static force reduction, non-linearity, the force feedback filter, the centering spring and
+where each effect comes from (base, game or both) are custom ones. A setting that the filter mode in
+use ignores is disabled with that reason. The torque limit is shown only. The base narrows the
+software end stop with the rotation and never widens it again: the plugin remembers the one that was
+meant and sends it with the next rotation, so undoing a change or applying a preset gets both back.
 
 The commands that move the motor, erase the settings, start a firmware update or change the torque
 limit are not in the plugin's type of commands, so it cannot send them. Every operation locks the

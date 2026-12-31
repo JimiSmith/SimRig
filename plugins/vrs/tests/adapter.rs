@@ -8,14 +8,14 @@ use std::thread;
 use std::time::Duration;
 
 use simrig_host::testing::{PluginEnv, reason, step, until};
-use simrig_host::{Host, Image, Target};
+use simrig_host::{ApplyOutcome, Host, Image, Target};
 use simrig_model::{
     ComponentKind, ControlKind, CustomParam, ParamType, Persistence, ProcedureState, RimShape,
     Value,
 };
 use simrig_plugin_vrs::control::FAKE_BASE;
 use simrig_plugin_vrs::models::{MODELS, VENDOR};
-use simrig_plugin_vrs::profile::{Field, Profile};
+use simrig_plugin_vrs::profile::{Field, Profile, SIMRIG_PROFILE};
 
 fn env(name: &str) -> PluginEnv {
     PluginEnv::new(
@@ -58,9 +58,11 @@ const VALUES: &[(u32, u32)] = &[
     (37, 1000),
 ];
 
-/// Profile 4, "Test", with these values.
-fn profile(values: &[(u32, u32)]) -> Vec<u8> {
-    let mut message = vec![0x0a, 8, 0x08, 4, 0x12, 4, b'T', b'e', b's', b't'];
+/// A profile with these values.
+fn profile(number: u8, name: &str, values: &[(u32, u32)]) -> Vec<u8> {
+    let mut message = vec![0x0a, name.len() as u8 + 4, 0x08, number];
+    message.extend([0x12, name.len() as u8]);
+    message.extend(name.as_bytes());
     for (field, value) in values {
         for mut number in [field << 3, *value] {
             while number >= 0x80 {
@@ -99,16 +101,27 @@ impl Base {
         Self { env, hid }
     }
 
+    /// Uses the profile of SimRig, number 4 of 0 to 6.
     fn with_settings(name: &str, firmware_minor: u8, values: &[(u32, u32)]) -> Self {
+        Self::with_profile(name, SIMRIG_PROFILE, firmware_minor, values)
+    }
+
+    /// The profile in use has this name.
+    fn with_profile(
+        name: &str,
+        profile_name: &str,
+        firmware_minor: u8,
+        values: &[(u32, u32)],
+    ) -> Self {
         let base = Self::plug(name);
         base.set_lines(&[
             (
                 "versions",
                 &[0x0a, 2, 8, 4, 0x12, 4, 8, 1, 0x10, firmware_minor],
             ),
-            ("header", &[8, 7, 0x10, 4]),
-            ("last", &[0x0a, 2, 8, 6, 0x40, 20]),
-            ("profile", &profile(values)),
+            ("header", &[8, 7, 0x10, 4, 0x18, 100]),
+            ("profile-4", &profile(4, profile_name, values)),
+            ("profile-6", &profile(6, "Last", &[(3, 900), (8, 20)])),
         ]);
         base
     }
@@ -141,7 +154,7 @@ impl Base {
         lines.find(|(n, _)| *n == name).map(|(_, c)| c.to_string())
     }
 
-    /// A profile of the fake base: `profile`, the one in use, or `saved`.
+    /// A profile of the fake base: `profile-4`, or `saved-profile-4` for the one in its memory.
     fn profile(&self, name: &str) -> Option<Profile> {
         let line = self.line(name)?;
         let bytes = line.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap());
@@ -191,7 +204,7 @@ fn a_base_and_its_settings() {
     );
     assert_eq!(
         inputs.get("status"),
-        Some(&Value::Text("ok, profile \"Test\"".into()))
+        Some(&Value::Text("ok, profile \"__SimRig__Generated\"".into()))
     );
 
     let rotation = host.param(&address, "rotation").unwrap();
@@ -219,7 +232,7 @@ fn a_base_and_its_settings() {
 fn a_change_is_live_and_saved_only_when_asked() {
     let base = Base::with_settings("change", 27, VALUES);
     let (mut host, address) = base.start();
-    let before = base.profile("profile").unwrap();
+    let before = base.profile("profile-4").unwrap();
 
     host.set(&address, "rotation", Value::Float(540.0)).unwrap();
     host.set(
@@ -237,8 +250,8 @@ fn a_change_is_live_and_saved_only_when_asked() {
         .and_then(|p| p.with(Field::SoftEndStopDegrees, 540))
         .and_then(|p| p.with(Field::DampingOverride, 1))
         .and_then(|p| p.with(Field::IsSoftEndStopEnabled, 1));
-    assert_eq!(base.profile("profile"), expected);
-    assert_eq!(base.line("saved"), None);
+    assert_eq!(base.profile("profile-4"), expected);
+    assert_eq!(base.line("saved-profile-4"), None);
     // The angle follows the new rotation at once.
     let inputs = host.read_inputs(&address).unwrap();
     let Some(Value::Float(angle)) = inputs.get("angle") else {
@@ -250,7 +263,7 @@ fn a_change_is_live_and_saved_only_when_asked() {
     for item in ["rotation", "custom.damper_source", "custom.soft_end_stop"] {
         host.save(&address, item).unwrap();
     }
-    assert_eq!(base.profile("saved"), expected);
+    assert_eq!(base.profile("saved-profile-4"), expected);
     assert_eq!(base.line("saves").as_deref(), Some("1"));
 
     host.set(&address, "rotation", Value::Float(900.0)).unwrap();
@@ -297,14 +310,14 @@ fn a_save_after_another_program_is_not_skipped() {
         host.set(&address, "ffb_strength", Value::Float(strength))
             .unwrap();
         host.save(&address, "ffb_strength").unwrap();
-        let saved = base.profile("saved").unwrap();
+        let saved = base.profile("saved-profile-4").unwrap();
         saved.get(Field::FfbForce)
     };
     assert_eq!(save_strength(40.0), Some(40));
-    let other = base.profile("profile").unwrap();
+    let other = base.profile("profile-4").unwrap();
     let other = other.with(Field::FfbForce, 100).unwrap();
-    base.set_line("profile", other.message());
-    base.set_line("saved", other.message());
+    base.set_line("profile-4", other.message());
+    base.set_line("saved-profile-4", other.message());
     assert_eq!(save_strength(40.0), Some(40));
     assert_eq!(base.line("saves").as_deref(), Some("2"));
 }
@@ -336,7 +349,7 @@ fn each_filter_mode_has_its_settings() {
     assert!(set.is_err());
     host.set(&address, "custom.slew_rate", Value::Choice("quiet".into()))
         .unwrap();
-    let profile = base.profile("profile").unwrap();
+    let profile = base.profile("profile-4").unwrap();
     assert_eq!(profile.get(Field::SlewRate), Some(2));
     assert_eq!(profile.get(Field::LowPassCutoffFreq), Some(1000));
 }
@@ -350,7 +363,7 @@ fn the_software_end_stop_follows_the_rotation_and_comes_back() {
     let end_stop = "custom.soft_end_stop_rotation";
     let mut set = |item: &str, degrees: f64| {
         host.set(&address, item, Value::Float(degrees)).unwrap();
-        let profile = base.profile("profile").unwrap();
+        let profile = base.profile("profile-4").unwrap();
         (
             profile.get(Field::RotationDegrees).unwrap(),
             profile.get(Field::SoftEndStopDegrees).unwrap(),
@@ -375,23 +388,151 @@ fn the_software_end_stop_follows_the_rotation_and_comes_back() {
     assert_eq!(shown.value, Value::Float(1080.0));
 }
 
-/// The end stop that is meant for one profile is not written to another one.
-#[test]
-fn another_profile_keeps_its_own_end_stop() {
-    let base = Base::with_settings("switch", 27, VALUES);
-    let (mut host, address) = base.start();
-    host.set(&address, "rotation", Value::Float(540.0)).unwrap();
+/// Runs the procedure that copies a profile to the one of SimRig. Returns the message at its end.
+fn copy_profile(host: &mut Host, target: &Target, label: &str, source: Option<&str>) -> String {
+    let procedures = host.procedures(target).unwrap();
+    let procedure = procedures.iter().find(|p| p.label == label).unwrap();
+    assert!(procedure.availability.is_supported());
+    let (session, state) = host.start_procedure(target, &procedure.id).unwrap();
+    let ProcedureState::Step(step) = state else {
+        panic!("{state:?}")
+    };
+    let mut values = step.defaults();
+    if let Some(source) = source {
+        values.insert("source".into(), Value::Choice(source.into()));
+    }
+    let state = host.submit_procedure(&session, "copy", values).unwrap();
+    let ProcedureState::Finished { message } = state else {
+        panic!("{state:?}")
+    };
+    message.unwrap()
+}
 
-    let mut other = base.profile("profile").unwrap().message().to_vec();
-    assert_eq!(other[2..4], [0x08, 4]);
-    other[3] = 5;
-    base.set_line("header", &[8, 7, 0x10, 5]);
-    base.set_line("profile", &other);
+/// The profiles of the user are not changed: SimRig asks for one of its own, a copy.
+#[test]
+fn a_base_gets_a_profile_of_simrig() {
+    let base = Base::with_profile("add", "Mine", 27, VALUES);
+    let (mut host, address) = base.start();
+    let before = fs::read_to_string(base.file()).unwrap();
+    for item in ["rotation", "ffb_strength"] {
+        let why = reason(&mut host, &address, item);
+        assert!(why.contains("Requires a SimRig profile"), "{why}");
+        assert!(host.set(&address, item, Value::Float(50.0)).is_err());
+    }
+    let why = custom_reason(&mut host, &address, "filter_mode");
+    assert!(why.contains("Set up the SimRig profile"), "{why}");
+    // What the base uses is shown all the same.
+    let inputs = host.read_inputs(&address).unwrap();
+    let status = Value::Text("ok, profile \"Mine\"".into());
+    assert_eq!(inputs.get("status"), Some(&status));
+    let Some(Value::Float(angle)) = inputs.get("angle") else {
+        panic!("{inputs:?}")
+    };
+    assert!((angle - 270.0).abs() < 0.1, "{angle}");
+    assert_eq!(fs::read_to_string(base.file()).unwrap(), before);
+
+    let target = Target::Component(address.clone());
+    let message = copy_profile(&mut host, &target, "Set up the SimRig profile", None);
+    assert!(message.contains("\"Mine\""), "{message}");
+    until(&mut host, "settings", |h| {
+        h.find("base").is_ok_and(|c| {
+            let filter_mode = c.description.custom_param("filter_mode");
+            filter_mode.is_some_and(|p| p.availability.is_supported())
+        })
+    });
+    let rotation = host.param(&address, "rotation").unwrap();
+    assert_eq!(rotation.value, Value::Float(1080.0));
+    host.set(&address, "rotation", Value::Float(540.0)).unwrap();
+    host.save(&address, "rotation").unwrap();
+    for name in ["profile-7", "saved-profile-7"] {
+        let own = base.profile(name).unwrap();
+        assert!(own.is_simrig_profile());
+        assert_eq!(own.get(Field::RotationDegrees), Some(540));
+    }
+    for name in ["profile-4", "profile-6"] {
+        assert!(before.contains(&format!("{name} {}\n", base.line(name).unwrap())));
+        assert_eq!(base.line(&format!("saved-{name}")), None);
+    }
+    assert_eq!(base.line("header").as_deref(), Some("08 08 10 07 18 64"));
+    assert_eq!(base.line("saved-header"), base.line("header"));
+}
+
+/// Another copy replaces the settings, and what was meant before it is forgotten.
+#[test]
+fn a_profile_can_be_copied_again() {
+    let base = Base::with_settings("copy", 27, VALUES);
+    let other = [(3, 540), (8, 33), (22, 540)];
+    base.set_line("profile-2", &profile(2, "Other", &other));
+    let (mut host, address) = base.start();
+    // The software end stop of 900° comes back with a wider rotation, but not in the copy.
+    host.set(&address, "rotation", Value::Float(540.0)).unwrap();
+    let target = Target::Device {
+        plugin: "vrs".into(),
+        device: "usb-0483-a355".into(),
+    };
+    let label = "Copy a profile to the SimRig profile";
+    copy_profile(&mut host, &target, label, Some("2"));
     host.set(&address, "rotation", Value::Float(1080.0))
         .unwrap();
-    let profile = base.profile("profile").unwrap();
-    assert_eq!(profile.get(Field::RotationDegrees), Some(1080));
-    assert_eq!(profile.get(Field::SoftEndStopDegrees), Some(540));
+    let own = base.profile("profile-4").unwrap();
+    assert!(own.is_simrig_profile());
+    assert_eq!(own.get(Field::Damping), Some(33));
+    assert_eq!(own.get(Field::RotationDegrees), Some(1080));
+    assert_eq!(own.get(Field::SoftEndStopDegrees), Some(540));
+    let source = base.profile("profile-2").unwrap();
+    assert_eq!(source.message(), profile(2, "Other", &other));
+}
+
+/// SimRig chooses its profile when it starts, and not again: a choice in VRS One stays.
+#[test]
+fn the_simrig_profile_is_chosen_at_the_start_only() {
+    const OTHER: &[u8] = &[8, 7, 0x10, 6, 0x18, 100];
+    let base = Base::with_settings("choice", 27, VALUES);
+    base.set_line("header", OTHER);
+    let header = |name: &str| base.line(name).unwrap();
+    let (mut host, address) = base.start();
+    assert_eq!(header("header"), "08 07 10 04 18 64");
+    assert_eq!(header("saved-header"), "08 07 10 04 18 64");
+    assert!(reason(&mut host, &address, "rotation").is_empty());
+    let preset = host.capture_preset("mine").unwrap();
+    assert!(!preset.kinds.is_empty());
+
+    base.set_line("header", OTHER);
+    let before = fs::read_to_string(base.file()).unwrap();
+    let error = host
+        .set(&address, "rotation", Value::Float(540.0))
+        .unwrap_err();
+    assert!(error.to_string().contains("another profile"), "{error}");
+    let why = reason(&mut host, &address, "rotation");
+    assert!(why.contains("uses the profile \"Last\""), "{why}");
+    assert!(why.contains("start SimRig again"), "{why}");
+    // A preset does not go to the profile of the user.
+    for entry in host.apply_preset(&preset) {
+        assert!(
+            matches!(entry.outcome, ApplyOutcome::Ignored(_)),
+            "{entry:?}"
+        );
+    }
+    assert_eq!(fs::read_to_string(base.file()).unwrap(), before);
+
+    drop(host);
+    let (mut host, address) = base.start();
+    assert!(reason(&mut host, &address, "rotation").is_empty());
+    assert_eq!(header("header"), "08 07 10 04 18 64");
+}
+
+/// The base got the choice and did not confirm it: its memory is not written again and again.
+#[test]
+fn an_unconfirmed_choice_is_not_repeated() {
+    let base = Base::with_settings("unconfirmed", 27, VALUES);
+    base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
+    base.set_line("silent", &[]);
+    let (mut host, address) = base.start();
+    for _ in 0..3 {
+        assert!(reason(&mut host, &address, "rotation").is_empty());
+        thread::sleep(Duration::from_millis(1100));
+    }
+    assert_eq!(base.line("saves").as_deref(), Some("1"));
 }
 
 /// The torque limit is shown, and nothing can change it.
@@ -405,7 +546,7 @@ fn the_torque_limit_is_only_shown() {
     assert!(why.contains("up to 12 Nm"), "{why}");
     let set = host.set(&address, "custom.torque_limit", Value::Float(20.0));
     assert!(set.is_err());
-    let profile = base.profile("profile").unwrap();
+    let profile = base.profile("profile-4").unwrap();
     assert_eq!(profile.torque_limit_nm(), Some(12));
 }
 
@@ -427,6 +568,8 @@ fn another_firmware_is_marked_and_can_have_fewer_settings() {
 fn a_base_held_by_another_program() {
     let base = Base::with_settings("held", 27, VALUES);
     let free = fs::read_to_string(base.file()).unwrap();
+    // Another profile is chosen: SimRig's is, once the base is free.
+    let free = free.replace("header 08 07 10 04", "header 08 07 10 06");
     fs::write(base.file(), format!("{free}held\n")).unwrap();
     let (mut host, address) = base.start();
     let why = reason(&mut host, &address, "rotation");
@@ -444,7 +587,7 @@ fn a_base_held_by_another_program() {
     assert_eq!(strength.value, Value::Float(80.0));
 
     // Once the settings are known, a base held for a moment keeps them and refuses changes.
-    fs::write(base.file(), format!("{free}held\n")).unwrap();
+    base.set_line("held", &[]);
     let error = host
         .set(&address, "rotation", Value::Float(540.0))
         .unwrap_err();

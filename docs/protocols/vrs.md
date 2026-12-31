@@ -51,7 +51,7 @@ unlock, after an error too.
 | `0x1a` | discard what was applied and not saved | `SettingsProfileHeader` with the profile's number | confirmed |
 | `0x15` | read the calibration header | not studied | from the app |
 | `0x17` | read a calibration profile | answer: the schema's `Calibration` | from the app |
-| `0x03` | write the header | `SettingsHeader` | from the app |
+| `0x03` | write the header: how many profiles, and which one is active | `SettingsHeader` | from the app |
 | `0x05` | keep a profile; the last one makes the base write its memory | `SettingsProfile` | confirmed |
 | `0x09`, `0x0d` | stop, save a calibration | not studied | from the app |
 | `0x16`, `0x18` | write the calibration header, a calibration profile | not studied | from the app |
@@ -67,6 +67,11 @@ base from working as a wheel, or change its torque limit, which VRS unlocks with
 Applying and discarding were tried on the active profile, with its damping one higher: read again,
 the profile had the new damping and nothing else changed; after the discard it was as before. The
 header was not written.
+
+To choose another profile, the app changes `current_profile` in the header. To add one, it adds 1 to
+`num_profiles`, unless that is `max_num_profiles`, and makes the new last profile from the active
+one, with its own number and the name "Profile" and that number. It changes nothing else in the
+header. Then it applies or saves everything, as follows.
 
 The app locks, writes the header, writes every profile from the first to the last with `0x06` or
 `0x05`, then unlocks. It applies a change with `0x06` while the user tries it and saves it with

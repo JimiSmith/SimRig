@@ -10,12 +10,31 @@ use crate::base_settings::BaseSettings;
 use crate::buttons::labels;
 use crate::device::{Shared, VrsDevice};
 use crate::models::Kind;
+use crate::profile_setup;
 use crate::settings::{self, SETTINGS, Setting};
 
 /// The clutch of a rim: both paddles move `ABS_X`. The R295 also declares `ABS_Y`, which rests.
 const PADDLES: [(u16, &str); 1] = [(0, "Clutch")];
 
 const NOT_A_BASE: &str = "The device is not a wheel base.";
+
+/// What a base or a set of pedals offers, on the device and on its component.
+pub fn list_procedures(device: &Shared) -> Vec<ProcedureDescriptor> {
+    let d = device.borrow();
+    let profile_setup = d.settings.as_ref().map(profile_setup::descriptor);
+    let takes_pedals = d.model.kind.takes_pedals();
+    let pedals = takes_pedals.then(|| pedals::descriptor(device));
+    profile_setup.into_iter().chain(pedals).collect()
+}
+
+pub fn start_procedure(device: &Shared, id: &str) -> Result<Box<dyn Procedure>> {
+    let kind = device.borrow().model.kind;
+    match id {
+        profile_setup::ID if kind == Kind::Base => Ok(profile_setup::start(device)),
+        id if kind.takes_pedals() => pedals::start(device, id),
+        id => Err(Error::NotFound(format!("no procedure '{id}'"))),
+    }
+}
 
 pub struct Base {
     pub device: Shared,
@@ -64,14 +83,14 @@ impl Component for Base {
 
     fn custom_params(&mut self) -> Vec<CustomParam> {
         self.with_settings(|base| {
-            let state = base.get_state();
+            let settings = base.get_settings();
             let orders = 0..;
             let mut params: Vec<CustomParam> = SETTINGS
                 .iter()
                 .zip(orders)
-                .filter_map(|(setting, order)| setting.custom_param(state.clone(), order))
+                .filter_map(|(setting, order)| setting.custom_param(settings.clone(), order))
                 .collect();
-            if let Ok(state) = state {
+            if let Ok(state) = base.get_state() {
                 params.extend(settings::torque_limit_param(state, SETTINGS.len() as i32));
             }
             params
@@ -90,11 +109,11 @@ impl Component for Base {
     }
 
     fn procedures(&mut self) -> Vec<ProcedureDescriptor> {
-        vec![pedals::descriptor(&self.device)]
+        list_procedures(&self.device)
     }
 
     fn start_procedure(&mut self, id: &str) -> Result<Box<dyn Procedure>> {
-        pedals::start(&self.device, id)
+        start_procedure(&self.device, id)
     }
 }
 
@@ -120,7 +139,6 @@ impl WheelBase for Base {
         Support::Supported(match (driver, profile) {
             (None, _) => "no driver bound".into(),
             (Some(driver), None) => format!("ok ({driver})"),
-            // The profile that SimRig changes and saves.
             (Some(_), Some(profile)) => format!("ok, profile \"{profile}\""),
         })
     }
@@ -141,7 +159,7 @@ impl WheelBase for Base {
         let Some(setting) = settings::find_standard_setting(param) else {
             return Support::Unsupported(Unsupported::new(Reason::NotInHardware));
         };
-        self.with_settings(|base| setting.spec(base.get_state()))
+        self.with_settings(|base| setting.spec(base.get_settings()))
             .unwrap_or_else(|_| Support::not_in_driver())
     }
 

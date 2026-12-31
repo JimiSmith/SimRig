@@ -6,12 +6,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use simrig_plugin_kit::pedals;
 use simrig_plugin_sdk::model::Bus;
 use simrig_plugin_sdk::prelude::*;
 
 use crate::base_settings::BaseSettings;
-use crate::components::{Base, Wheel};
+use crate::components::{self, Base, Wheel};
 use crate::device::{Shared, VrsDevice};
 use crate::models::{self, Kind};
 
@@ -21,7 +20,7 @@ struct Shape {
     driver: Option<String>,
     /// The driver takes force feedback (from Linux 6.15, or once the module is built).
     force: bool,
-    /// Why a base's settings cannot be read, while they cannot.
+    /// Why a base's settings cannot be changed, while they cannot.
     no_settings: Option<Unsupported>,
     pedals: Vec<PedalRole>,
     /// The inputs can be read (the event node is given to the user a moment after binding).
@@ -70,9 +69,7 @@ impl VrsAdapter {
             }))],
         };
         if kind.takes_pedals() && !device.borrow().hid.pedal_map.pedals.is_empty() {
-            list.push(AnyComponent::Pedals(Box::new(crate::components::pedals(
-                device,
-            ))));
+            list.push(AnyComponent::Pedals(Box::new(components::pedals(device))));
         }
         list
     }
@@ -121,8 +118,7 @@ impl Adapter for VrsAdapter {
     fn device_procedures(&mut self, device_id: &str) -> Vec<ProcedureDescriptor> {
         self.devices
             .get(device_id)
-            .filter(|(device, _)| device.borrow().model.kind.takes_pedals())
-            .map(|(device, _)| vec![pedals::descriptor(device)])
+            .map(|(device, _)| components::list_procedures(device))
             .unwrap_or_default()
     }
 
@@ -131,10 +127,7 @@ impl Adapter for VrsAdapter {
             .devices
             .get(device_id)
             .ok_or_else(|| Error::NotFound(format!("unknown device '{device_id}'")))?;
-        if !device.borrow().model.kind.takes_pedals() {
-            return Err(Error::NotFound(format!("no procedure '{id}'")));
-        }
-        pedals::start(device, id)
+        components::start_procedure(device, id)
     }
 
     fn take_changes(&mut self) -> Vec<Change> {
