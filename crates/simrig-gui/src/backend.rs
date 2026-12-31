@@ -13,6 +13,7 @@ use simrig_host::{
 };
 use simrig_model::{DeviceInfo, ProcedureState, Value};
 
+use crate::component::current_values;
 use crate::sampling::{STILL_HZ, Sampling};
 use crate::settings::GraphicsMode;
 
@@ -157,6 +158,12 @@ pub enum Update {
     Done {
         ok: bool,
         text: String,
+    },
+    /// The outcome of a [`Command::Save`]: each item with the value saved, or `None` when
+    /// saving it failed.
+    Saved {
+        address: String,
+        outcomes: BTreeMap<String, Option<Value>>,
     },
     /// The outcome of applying a preset.
     PresetApplied {
@@ -545,11 +552,24 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
         }
         Command::Save { address, items } => {
             let mut errors = Vec::new();
-            for item in &items {
-                if let Err(e) = host.save(&address, item) {
-                    errors.push(e.to_string());
-                }
+            let mut outcomes = BTreeMap::new();
+            for item in items {
+                let saved = match host.save(&address, &item) {
+                    Ok(()) => host
+                        .find(&address)
+                        .ok()
+                        .and_then(|c| current_values(&c.description).remove(&item)),
+                    Err(e) => {
+                        errors.push(e.to_string());
+                        None
+                    }
+                };
+                outcomes.insert(item, saved);
             }
+            deliver(Update::Saved {
+                address: address.clone(),
+                outcomes,
+            });
             match errors.first() {
                 None => deliver(Update::Done {
                     ok: true,
