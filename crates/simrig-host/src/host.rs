@@ -1436,8 +1436,9 @@ impl Host {
         Ok(preset)
     }
 
-    /// Applies a preset: each value is set and, when persistent, saved into the driver.
-    /// Values depending on another one (`DependsOn`) are retried after the others.
+    /// Applies a preset: every value is set, then the persistent ones are saved into the driver,
+    /// so a plugin never saves a half-applied preset. Values depending on another one
+    /// (`DependsOn`) are retried after the others.
     pub fn apply_preset(&mut self, preset: &Preset) -> Vec<ApplyEntry> {
         let mut entries = Vec::new();
         let ignored = |target: &str, item: &str, why: String| ApplyEntry {
@@ -1511,34 +1512,45 @@ impl Host {
                     .map(|(item, v)| (address.clone(), item, v)),
             );
         }
+        let mut set = Vec::new();
         let mut retry = Vec::new();
         for (address, item, value) in work {
-            let entry = self.apply_value(&address, &item, &value);
-            match &entry {
-                (_, true) => retry.push((address, item, value)),
-                (e, false) => entries.push(e.clone()),
+            match self.set_preset_value(&address, &item, &value) {
+                SetValue::Waiting(_) => retry.push((address, item, value)),
+                outcome => set.push((address, item, outcome)),
             }
         }
         for (address, item, value) in retry {
-            entries.push(self.apply_value(&address, &item, &value).0);
+            let outcome = self.set_preset_value(&address, &item, &value);
+            set.push((address, item, outcome));
+        }
+        for (address, item, outcome) in set {
+            let outcome = match outcome {
+                SetValue::Ignored(why) | SetValue::Waiting(why) => ApplyOutcome::Ignored(why),
+                SetValue::Volatile => ApplyOutcome::Applied {
+                    note: Some("lasts until unplugged".into()),
+                },
+                SetValue::Unsaved => match self.save(&address, &item) {
+                    Ok(()) => ApplyOutcome::Saved,
+                    Err(e) => ApplyOutcome::Applied {
+                        note: Some(format!("not saved: {e}")),
+                    },
+                },
+            };
+            entries.push(ApplyEntry {
+                target: address,
+                item,
+                outcome,
+            });
         }
         entries
     }
 
-    /// Applies one value; the flag says it was ignored because it depends on another item.
-    fn apply_value(
-        &mut self,
-        address: &str,
-        item: &str,
-        value: &toml::Value,
-    ) -> (ApplyEntry, bool) {
-        let entry = |outcome| ApplyEntry {
-            target: address.into(),
-            item: item.into(),
-            outcome,
-        };
+    /// Sets one value of a preset, without saving it.
+    fn set_preset_value(&mut self, address: &str, item: &str, value: &toml::Value) -> SetValue {
+        let ignored = |why: &str| SetValue::Ignored(why.into());
         let Ok(c) = self.find(address) else {
-            return (entry(ApplyOutcome::Ignored("not in the rig".into())), false);
+            return ignored("not in the rig");
         };
         let state: Result<(ParamType, Persistence), Support<()>> =
             match item.strip_prefix(CUSTOM_PREFIX) {
@@ -1547,59 +1559,39 @@ impl Host {
                         Support::Supported(()) => Ok((p.ty.clone(), p.persistence)),
                         Support::Unsupported(u) => Err(Support::Unsupported(u.clone())),
                     },
-                    None => {
-                        return (
-                            entry(ApplyOutcome::Ignored("no such parameter".into())),
-                            false,
-                        );
-                    }
+                    None => return ignored("no such parameter"),
                 },
                 None => match c.description.item(item).map(|i| &i.support) {
                     Some(Support::Supported(ItemSpec::Param(spec))) => {
                         Ok((spec.ty.clone(), spec.persistence))
                     }
                     Some(Support::Unsupported(u)) => Err(Support::Unsupported(u.clone())),
-                    Some(_) => {
-                        return (
-                            entry(ApplyOutcome::Ignored("not a parameter".into())),
-                            false,
-                        );
-                    }
-                    None => {
-                        return (
-                            entry(ApplyOutcome::Ignored("no such parameter".into())),
-                            false,
-                        );
-                    }
+                    Some(_) => return ignored("not a parameter"),
+                    None => return ignored("no such parameter"),
                 },
             };
         let (ty, persistence) = match state {
             Ok(s) => s,
             Err(Support::Unsupported(u)) => {
-                let depends = matches!(u.reason, Reason::DependsOn { .. });
-                return (entry(ApplyOutcome::Ignored(u.explain())), depends);
+                return if matches!(u.reason, Reason::DependsOn { .. }) {
+                    SetValue::Waiting(u.explain())
+                } else {
+                    SetValue::Ignored(u.explain())
+                };
             }
             Err(Support::Supported(())) => unreachable!("only unsupported states are errors"),
         };
         let value = match from_toml(value, &ty) {
             Ok(v) => v,
-            Err(e) => return (entry(ApplyOutcome::Ignored(e)), false),
+            Err(e) => return SetValue::Ignored(e),
         };
         if let Err(e) = self.set(address, item, value) {
-            return (entry(ApplyOutcome::Ignored(e.to_string())), false);
+            return SetValue::Ignored(e.to_string());
         }
-        let outcome = match persistence {
-            Persistence::Volatile => ApplyOutcome::Applied {
-                note: Some("lasts until unplugged".into()),
-            },
-            Persistence::Persistent => match self.save(address, item) {
-                Ok(()) => ApplyOutcome::Saved,
-                Err(e) => ApplyOutcome::Applied {
-                    note: Some(format!("not saved: {e}")),
-                },
-            },
-        };
-        (entry(outcome), false)
+        match persistence {
+            Persistence::Volatile => SetValue::Volatile,
+            Persistence::Persistent => SetValue::Unsaved,
+        }
     }
 
     /// Stops all adapters. Also done on drop.
@@ -1616,6 +1608,16 @@ impl Drop for Host {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// What setting one value of a preset left to do.
+enum SetValue {
+    Ignored(String),
+    /// Depends on another item (`DependsOn`), for the reason given.
+    Waiting(String),
+    Volatile,
+    /// Set and persistent: it must be saved.
+    Unsaved,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(message: &Message) -> Option<T> {
