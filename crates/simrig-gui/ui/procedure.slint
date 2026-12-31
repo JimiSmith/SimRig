@@ -3,7 +3,7 @@
 import { Theme, Icons } from "theme.slint";
 import { Rig, Api, SettingRow, RowKind, StepElement } from "api.slint";
 import { LiveDevice } from "devices.slint";
-import { Button, ButtonKind, Chip, ChipTone, Slider, Segmented, Toggle, Field, Eyebrow, Title, Body, Small, LiveValue, Hairline, BackRow, Notice, Steps } from "widgets.slint";
+import { Button, ButtonKind, Chip, ChipTone, Picker, Slider, Segmented, Toggle, Field, Eyebrow, Title, Body, Small, LiveValue, Hairline, BackRow, Notice, Steps } from "widgets.slint";
 
 /// A field of the step, drawn like a setting.
 component StepField inherits HorizontalLayout {
@@ -42,6 +42,15 @@ component StepField inherits HorizontalLayout {
         if root.field.kind == RowKind.segmented: HorizontalLayout {
             alignment: start;
             Segmented {
+                options: root.field.options;
+                selected: root.field.selected;
+                label: root.field.label;
+                picked(i) => { Api.step-choice(root.index, i); }
+            }
+        }
+        if root.field.kind == RowKind.choice: HorizontalLayout {
+            alignment: start;
+            Picker {
                 options: root.field.options;
                 selected: root.field.selected;
                 label: root.field.label;
