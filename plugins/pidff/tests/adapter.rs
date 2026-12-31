@@ -185,7 +185,7 @@ fn a_vrs_base_has_no_rim() {
     );
 }
 
-/// The VRS R295 on its own USB: a rim with buttons and two analog paddles, and no pedals.
+/// The VRS R295 on its own USB: a rim with buttons and one clutch axis, and no pedals.
 #[test]
 fn a_vrs_r295_is_a_steering_wheel_only() {
     let env = env("r295");

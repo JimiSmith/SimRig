@@ -1247,8 +1247,8 @@ the driver's rules mark both. Where the module and that access are already there
 module and a rule of the user, for example), `status` reports the driver as provided by the system
 and nothing is installed. udev lists the rim and gives it to the user by itself, and it needs no
 module: with only the rim plugged in, `status` reports the same.
-Confirmed on real hardware: a VRS DirectForce Pro base (force feedback test) and its pedals (brake
-and throttle, mapped by pressing them).
+Confirmed on real hardware: a VRS DirectForce Pro base (force feedback test), its pedals (brake and
+throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
 
 ### 11.6 Simagic
 
