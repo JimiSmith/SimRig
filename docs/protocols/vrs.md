@@ -51,7 +51,7 @@ unlock, after an error too.
 | `0x1a` | discard what was applied and not saved | `SettingsProfileHeader` with the profile's number | confirmed |
 | `0x15` | read the calibration header | not studied | from the app |
 | `0x17` | read a calibration profile | answer: the schema's `Calibration` | from the app |
-| `0x03` | write the header: how many profiles, and which one is active | `SettingsHeader` | from the app |
+| `0x03` | write the header: how many profiles, and which one is active | `SettingsHeader` | confirmed for the active one |
 | `0x05` | keep a profile; the last one makes the base write its memory | `SettingsProfile` | confirmed |
 | `0x09`, `0x0d` | stop, save a calibration | not studied | from the app |
 | `0x16`, `0x18` | write the calibration header, a calibration profile | not studied | from the app |
@@ -67,6 +67,10 @@ base from working as a wheel, or change its torque limit, which VRS unlocks with
 Applying and discarding were tried on the active profile, with its damping one higher: read again,
 the profile had the new damping and nothing else changed; after the discard it was as before. The
 header was not written.
+
+Choosing another profile was tried without saving: `0x03` with only `current_profile` changed, then
+`0x06` with that profile as it was. The header read back had the new number and the profiles did not
+change. The same the other way gave back the header of before.
 
 To choose another profile, the app changes `current_profile` in the header. To add one, it adds 1 to
 `num_profiles`, unless that is `max_num_profiles`, and makes the new last profile from the active
@@ -148,7 +152,8 @@ only in the legacy mode, 31 to 37 only in the advanced one, none of them in the 
 
 - Whether one `0x05` is enough when the active profile is also the last one, as the rule above
   suggests: it was tried with number 4 of 7 only.
-- Whether writing the header (`0x03`) works as the app's code suggests: it was not sent.
+- Whether the base takes one more profile the way the app adds it, and whether the header is kept
+  without power after the last `0x05`: only the choice of another profile was tried, without saving.
 - Whether a profile written with some settings missing keeps their values or resets them. Until that
   is known, read the whole profile, change it and write it back whole.
 - What the header's `config_byte_a` means.

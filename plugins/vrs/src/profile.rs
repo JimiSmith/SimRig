@@ -313,6 +313,16 @@ impl Profile {
         Self::parse(replace_field(&self.message, PROFILE_HEADER, &header)?)
     }
 
+    /// The same profile with the software end stop inside the rotation, as the base narrows it.
+    pub fn with_narrowed_end_stop(&self) -> Self {
+        let rotation = self.get(Field::RotationDegrees);
+        let is_wider = rotation.is_some() && self.get(Field::SoftEndStopDegrees) > rotation;
+        let narrowed = rotation
+            .filter(|_| is_wider)
+            .and_then(|degrees| self.with(Field::SoftEndStopDegrees, degrees));
+        narrowed.unwrap_or_else(|| self.clone())
+    }
+
     /// The value of a setting, or `None` when the firmware does not have it.
     pub fn get(&self, field: Field) -> Option<u32> {
         find_number(&self.message, field as u32).map(|(value, _)| value)

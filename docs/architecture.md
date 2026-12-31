@@ -1276,13 +1276,17 @@ settings saved one right after the other, and sends the last profile after it, u
 the base writes its memory when it gets that one.
 
 **SimRig changes only a profile of its own** in the base, `__SimRig__Generated`: those made in VRS
-One are read and copied, never written. A guided procedure adds it, after the others, as a copy of
-one that the user picks; until then the settings are disabled with that reason. The same procedure
-copies another profile to it later. SimRig finds it by its name, since a number changes when a
-profile before it is removed. It makes the base use it, and keep that choice, once each time the
-base is found: when another program chooses another profile after that, the settings are disabled
-with that reason until SimRig starts again. So setups are switched with SimRig's presets. If the
-base does not take a new choice, it gets back the one it had.
+One are read and copied, never changed (a save only sends the last one again, as it is). A guided
+procedure adds it, after the others, as a copy of one that the user picks; until then the settings
+are disabled with that reason. The same procedure copies another profile to it later. SimRig finds
+it by its name, since a number changes when a profile before it is removed. So setups are switched
+with SimRig's presets.
+
+SimRig makes the base use its profile, and keep that choice, once each time the base is found. When
+another program chooses another profile after that, the settings are disabled with that reason until
+SimRig's is chosen again or SimRig starts again. A base that does not take the choice gets back the
+one it had, and SimRig does not try again. If it stops halfway, SimRig sends it nothing more and
+tells the user to switch it off and on: its memory was not written yet.
 
 Rotation, force feedback strength, natural damper, friction and inertia are standard parameters; end
 stops, static force reduction, non-linearity, the force feedback filter, the centering spring and
@@ -1321,8 +1325,10 @@ no module: with only the rim plugged in, `status` reports the same.
 
 Tested end to end on a fake base that checks every message and answers it like the real one.
 Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
-rotation and software end stop changed, damping saved and kept without power), its pedals (brake and
-throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
+rotation and software end stop changed, damping saved and kept without power, another profile chosen
+without saving), its pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons
+and clutch). Not tried yet on a real base: adding the profile and keeping the choice of it without
+power.
 
 ## 12. Decisions
 

@@ -13,7 +13,7 @@ use simrig_model::{
     ComponentKind, ControlKind, CustomParam, ParamType, Persistence, ProcedureState, RimShape,
     Value,
 };
-use simrig_plugin_vrs::control::FAKE_BASE;
+use simrig_plugin_vrs::control::{FAKE_BASE, fault};
 use simrig_plugin_vrs::models::{MODELS, VENDOR};
 use simrig_plugin_vrs::profile::{Field, Profile, SIMRIG_PROFILE};
 
@@ -140,11 +140,9 @@ impl Base {
 
     /// Adds a line to the fake base, or changes one, as another program would.
     fn set_line(&self, name: &str, bytes: &[u8]) {
+        self.remove_line(name);
         let text = fs::read_to_string(self.file()).unwrap();
-        let others = text.lines().filter(|l| l.split(' ').next() != Some(name));
-        let mut text: String = others.map(|line| format!("{line}\n")).collect();
-        text += &format_line(name, bytes);
-        fs::write(self.file(), text).unwrap();
+        fs::write(self.file(), text + &format_line(name, bytes)).unwrap();
     }
 
     /// A line of the fake base.
@@ -159,6 +157,13 @@ impl Base {
         let line = self.line(name)?;
         let bytes = line.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap());
         Profile::parse(bytes.collect())
+    }
+
+    fn remove_line(&self, name: &str) {
+        let text = fs::read_to_string(self.file()).unwrap();
+        let others = text.lines().filter(|l| l.split(' ').next() != Some(name));
+        let text: String = others.map(|line| format!("{line}\n")).collect();
+        fs::write(self.file(), text).unwrap();
     }
 
     fn start(&self) -> (Host, String) {
@@ -279,7 +284,7 @@ fn a_save_without_an_answer_is_not_sent_again() {
     host.set(&address, "rotation", Value::Float(540.0)).unwrap();
     host.set(&address, "natural_damper", Value::Float(20.0))
         .unwrap();
-    base.set_line("silent", &[]);
+    base.set_line(fault::SILENT, &[]);
     for item in ["rotation", "natural_damper"] {
         let error = host.save(&address, item).unwrap_err();
         assert!(error.to_string().contains("did not answer"), "{error}");
@@ -293,7 +298,7 @@ fn a_save_refused_by_another_program_can_be_tried_again() {
     let base = Base::with_settings("busy", 27, VALUES);
     let (mut host, address) = base.start();
     let free = fs::read_to_string(base.file()).unwrap();
-    base.set_line("held", &[]);
+    base.set_line(fault::HELD, &[]);
     let error = host.save(&address, "rotation").unwrap_err();
     assert!(error.to_string().contains("Another program"), "{error}");
     fs::write(base.file(), free).unwrap();
@@ -398,6 +403,8 @@ fn copy_profile(host: &mut Host, target: &Target, label: &str, source: Option<&s
         panic!("{state:?}")
     };
     let mut values = step.defaults();
+    // SimRig's own profile is not one to copy.
+    assert!(!format!("{step:?}").contains(&format!("label: \"{SIMRIG_PROFILE}")));
     if let Some(source) = source {
         values.insert("source".into(), Value::Choice(source.into()));
     }
@@ -515,10 +522,25 @@ fn the_simrig_profile_is_chosen_at_the_start_only() {
     }
     assert_eq!(fs::read_to_string(base.file()).unwrap(), before);
 
+    // The user goes back to SimRig's profile in VRS One, or starts SimRig again.
+    base.set_line("header", &[8, 7, 0x10, 4, 0x18, 100]);
+    wait_for_settings(&mut host, &address);
+    base.set_line("header", OTHER);
     drop(host);
     let (mut host, address) = base.start();
     assert!(reason(&mut host, &address, "rotation").is_empty());
     assert_eq!(header("header"), "08 07 10 04 18 64");
+}
+
+/// Looks at the settings, as an open screen does, until SimRig can change them.
+fn wait_for_settings(host: &mut Host, address: &str) {
+    for _ in 0..40 {
+        if reason(host, address, "rotation").is_empty() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    panic!("{}", reason(host, address, "rotation"));
 }
 
 /// The base got the choice and did not confirm it: its memory is not written again and again.
@@ -526,13 +548,78 @@ fn the_simrig_profile_is_chosen_at_the_start_only() {
 fn an_unconfirmed_choice_is_not_repeated() {
     let base = Base::with_settings("unconfirmed", 27, VALUES);
     base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
-    base.set_line("silent", &[]);
+    base.set_line(fault::SILENT, &[]);
     let (mut host, address) = base.start();
-    for _ in 0..3 {
-        assert!(reason(&mut host, &address, "rotation").is_empty());
-        thread::sleep(Duration::from_millis(1100));
-    }
     assert_eq!(base.line("saves").as_deref(), Some("1"));
+    // The base forgets the choice before SimRig looks again.
+    base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
+    thread::sleep(Duration::from_millis(2100));
+    let why = reason(&mut host, &address, "rotation");
+    assert!(why.contains("uses the profile \"Last\""), "{why}");
+    assert_eq!(base.line("saves").as_deref(), Some("1"));
+}
+
+/// The base did not take the choice at the start: it does not get it a second time.
+#[test]
+fn a_failed_choice_is_not_repeated() {
+    for fault in [fault::REFUSES_HEADER, fault::MUTE] {
+        let base = Base::with_settings("failed", 27, VALUES);
+        base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
+        base.set_line(fault, &[]);
+        let (mut host, address) = base.start();
+        // It would take the next one.
+        base.remove_line(fault);
+        for _ in 0..2 {
+            let why = reason(&mut host, &address, "rotation");
+            assert!(why.contains("uses the profile \"Last\""), "{fault}: {why}");
+            thread::sleep(Duration::from_millis(2100));
+        }
+        assert_eq!(base.line("header").as_deref(), Some("08 07 10 06 18 64"));
+        assert_eq!(base.line("saves"), None);
+    }
+}
+
+/// Nobody knows what a base has that stopped halfway: it gets nothing more, and the user reads
+/// what to do. The base is in the app all the same, so the start did not take too long.
+#[test]
+fn a_base_that_stops_halfway_is_left_alone() {
+    let base = Base::with_settings("stops", 27, VALUES);
+    base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
+    base.set_line(fault::STOPS, &[]);
+    let (mut host, address) = base.start();
+    check_base_is_left_alone(&base, &mut host, &address);
+}
+
+#[test]
+fn a_base_that_stops_in_a_copy_is_left_alone() {
+    let base = Base::with_profile("copy-stops", "Mine", 27, VALUES);
+    let (mut host, address) = base.start();
+    let target = Target::Component(address.clone());
+    let (session, state) = host.start_procedure(&target, "set-up-profile").unwrap();
+    let ProcedureState::Step(step) = state else {
+        panic!("{state:?}")
+    };
+    base.set_line(fault::STOPS, &[]);
+    let error = host.submit_procedure(&session, "copy", step.defaults());
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("Switch it off and on"), "{error}");
+    check_base_is_left_alone(&base, &mut host, &address);
+}
+
+/// The base stopped halfway, and answers again.
+fn check_base_is_left_alone(base: &Base, host: &mut Host, address: &str) {
+    base.remove_line(fault::STOPS);
+    base.remove_line(fault::STOPPED);
+    let before = fs::read_to_string(base.file()).unwrap();
+    for _ in 0..2 {
+        let why = reason(host, address, "rotation");
+        assert!(why.contains("Switch it off and on"), "{why}");
+        thread::sleep(Duration::from_millis(2100));
+    }
+    let procedures = host.procedures(&Target::Component(address.into())).unwrap();
+    let procedure = procedures.iter().find(|p| p.id == "set-up-profile");
+    assert!(!procedure.unwrap().availability.is_supported());
+    assert_eq!(fs::read_to_string(base.file()).unwrap(), before);
 }
 
 /// The torque limit is shown, and nothing can change it.
@@ -587,7 +674,7 @@ fn a_base_held_by_another_program() {
     assert_eq!(strength.value, Value::Float(80.0));
 
     // Once the settings are known, a base held for a moment keeps them and refuses changes.
-    base.set_line("held", &[]);
+    base.set_line(fault::HELD, &[]);
     let error = host
         .set(&address, "rotation", Value::Float(540.0))
         .unwrap_err();

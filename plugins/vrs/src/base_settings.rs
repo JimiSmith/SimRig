@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use simrig_plugin_sdk::prelude::*;
 
-use crate::control::{BaseState, Control, ControlError, SimrigProfile};
+use crate::control::{ActivationError, BaseState, Control, ControlError, SimrigProfile};
 use crate::profile::{Field, Profile, SIMRIG_PROFILE};
 use crate::profile_setup;
 use crate::protocol::Command;
@@ -26,14 +26,22 @@ struct LastSave {
     outcome: ControlResult<()>,
 }
 
+/// The base gets the profile of SimRig once: a profile chosen later in another program stays.
+#[derive(Clone, Copy, PartialEq)]
+enum Activation {
+    Waiting,
+    /// Also when the base did not take it.
+    Done,
+    /// The base stopped halfway, and gets nothing more until it is found again.
+    Unfinished,
+}
+
 pub struct BaseSettings {
     usb: PathBuf,
     control: Option<Control>,
     state: ControlResult<BaseState>,
     asked_at: Instant,
-    /// The base got the profile of SimRig, or the try failed. It gets it once: a profile chosen
-    /// later in another program stays.
-    is_activation_done: bool,
+    activation: Activation,
     /// The software end stop that is meant, in degrees, while a narrower rotation limits it.
     wider_end_stop: Option<u32>,
     last_save: Option<LastSave>,
@@ -46,7 +54,7 @@ impl BaseSettings {
             control: None,
             state: Err(ControlError::NoNode),
             asked_at: Instant::now(),
-            is_activation_done: false,
+            activation: Activation::Waiting,
             wider_end_stop: None,
             last_save: None,
         };
@@ -55,29 +63,44 @@ impl BaseSettings {
     }
 
     fn ask(&mut self) -> ControlResult<BaseState> {
+        if self.activation == Activation::Unfinished {
+            return Err(ControlError::HalfChanged);
+        }
         let control = match &mut self.control {
             Some(control) => control,
             None => self.control.insert(Control::open(&self.usb)?),
         };
-        if !self.is_activation_done {
-            match control.activate_simrig_profile() {
+        if self.activation == Activation::Waiting {
+            let outcome = control.activate_simrig_profile();
+            self.activation = match &outcome {
+                Err(ActivationError::NotTried(_)) => Activation::Waiting,
+                Err(ActivationError::Unfinished(_)) => Activation::Unfinished,
+                _ => Activation::Done,
+            };
+            match outcome {
                 Ok(()) => {}
-                // The base got the change and did not confirm it. Its memory wears: no second try.
-                Err(
-                    e @ (ControlError::Refused
-                    | ControlError::NoAnswer(
-                        Command::WriteHeader | Command::ApplyProfile | Command::SaveProfile,
-                    )),
-                ) => eprintln!("the SimRig profile is not confirmed: {e}"),
-                Err(e) => return Err(e),
+                Err(ActivationError::NotTried(e)) => return Err(e),
+                Err(e) => {
+                    eprintln!("the SimRig profile: {e}");
+                    match e {
+                        ActivationError::Unfinished(_) => return Err(ControlError::HalfChanged),
+                        // The base did not answer for long: the next look asks it again.
+                        ActivationError::NotSaved(e) => return Err(e),
+                        _ => {}
+                    }
+                }
             }
-            self.is_activation_done = true;
         }
         control.get_state()
     }
 
     fn refresh(&mut self) {
-        match self.ask() {
+        let answer = self.ask();
+        self.keep(answer);
+    }
+
+    fn keep(&mut self, answer: ControlResult<BaseState>) {
+        match answer {
             Ok(state) => self.state = Ok(state),
             // Another program changes the base for a moment: what it said before still counts.
             Err(ControlError::Held) if self.state.is_ok() => {}
@@ -140,8 +163,15 @@ impl BaseSettings {
         let outcome = control.copy_to_simrig_profile(source);
         self.wider_end_stop = None;
         self.last_save = None;
-        self.refresh();
-        outcome.map_err(|e| to_error(&e))
+        if let Err(ActivationError::Unfinished(_)) = outcome {
+            self.activation = Activation::Unfinished;
+        }
+        match &outcome {
+            // The base did not answer for long: the next look asks it again.
+            Err(ActivationError::NotSaved(e)) => self.keep(Err(e.clone())),
+            _ => self.refresh(),
+        }
+        outcome.map_err(|e| Error::failed(e.to_string()))
     }
 
     /// The base has no settings for SimRig, now or later: its firmware is too old. Asks nothing.
@@ -266,6 +296,7 @@ fn explain(error: &ControlError) -> Unsupported {
         | ControlError::OtherProfile
         | ControlError::SourceChanged
         | ControlError::Full
+        | ControlError::HalfChanged
         | ControlError::Io(_) => Reason::Unavailable,
     };
     Unsupported::new(reason).with_detail(error.to_string())

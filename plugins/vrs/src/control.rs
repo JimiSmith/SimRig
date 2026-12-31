@@ -22,13 +22,29 @@ use crate::protocol::{
 };
 
 /// The fake base of tests: a file in a USB device directory outside `/sys`. Each line is a name and
-/// a message in hex: `versions`, `header` and `profile-<number>`, and with `saved-` in front what
-/// its memory has, written only when the last profile is saved. `saves` counts those writes. `held`
-/// means another program holds the base, `refuses` that it ignores profiles and `refuses-header`
-/// headers, `silent` that it does not answer the save of the last profile, `deaf` that of the active
-/// one, and `mute` a profile it has to use. Like the real one, it never has a software end stop
-/// wider than the rotation.
+/// a message in hex, such as `header` or `profile-4`, with `saved-` in front for what its memory
+/// has. `saves` counts the writes to it. A line can also be a [`fault`].
 pub const FAKE_BASE: &str = "simrig-fake-vrs";
+
+/// What a fake base can do wrong.
+pub mod fault {
+    /// Another program holds it.
+    pub const HELD: &str = "held";
+    /// It ignores a profile to use.
+    pub const REFUSES: &str = "refuses";
+    /// It ignores a header.
+    pub const REFUSES_HEADER: &str = "refuses-header";
+    /// It ignores a profile to use, and does not answer.
+    pub const MUTE: &str = "mute";
+    /// It does not answer when it gets the active profile to save.
+    pub const DEAF: &str = "deaf";
+    /// It does not answer when it writes its memory.
+    pub const SILENT: &str = "silent";
+    /// It takes a header and does not answer to that, or to anything after it: see [`STOPPED`].
+    pub const STOPS: &str = "stops";
+    /// It answers nothing.
+    pub const STOPPED: &str = "stopped";
+}
 
 /// How long the base takes to have an answer, usually, and how long SimRig waits for it. A write to
 /// the memory of the base can take longer.
@@ -61,6 +77,8 @@ pub enum ControlError {
     SourceChanged,
     /// The base has no room for another profile.
     Full,
+    /// The base stopped after a part of a change of profile, before it wrote its memory.
+    HalfChanged,
     NotInFirmware,
     Io(String),
 }
@@ -85,6 +103,10 @@ impl fmt::Display for ControlError {
             Self::Full => {
                 f.write_str("The base has no room for another profile: remove one in VRS One.")
             }
+            Self::HalfChanged => f.write_str(
+                "The base stopped in the middle of a change of profile. Switch it off and on: its \
+                 memory still has its profiles as they were.",
+            ),
             Self::NotInFirmware => {
                 f.write_str("The firmware of the base does not have this setting.")
             }
@@ -96,6 +118,44 @@ impl fmt::Display for ControlError {
 impl std::error::Error for ControlError {}
 
 type Result<T> = std::result::Result<T, ControlError>;
+
+/// Why the base does not use and keep the profile of SimRig. Only [`Self::NotTried`] can be tried
+/// again by itself: the memory of the base wears.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ActivationError {
+    /// Nothing was written.
+    NotTried(ControlError),
+    /// The base has the profile active that it had before.
+    Undone(ControlError),
+    /// Nobody knows which profile the base has active. Its memory was not written.
+    Unfinished(ControlError),
+    /// The base uses the profile, and can forget it without power.
+    NotSaved(ControlError),
+}
+
+impl From<ControlError> for ActivationError {
+    fn from(error: ControlError) -> Self {
+        Self::NotTried(error)
+    }
+}
+
+impl fmt::Display for ActivationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotTried(e) => e.fmt(f),
+            Self::Undone(e) => {
+                write!(f, "The base goes on with the profile it had. {e}")
+            }
+            Self::Unfinished(e) => write!(f, "{} {e}", ControlError::HalfChanged),
+            Self::NotSaved(e) => write!(
+                f,
+                "The base uses the SimRig profile, but can forget it when it is switched off. {e}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ActivationError {}
 
 /// Carries the reports to and from a base.
 trait Link {
@@ -186,10 +246,12 @@ impl Control {
 
     /// Makes the base use the profile of SimRig, also after it was without power. Nothing changes
     /// if it does already, or has none.
-    pub fn activate_simrig_profile(&mut self) -> Result<()> {
+    pub fn activate_simrig_profile(&mut self) -> std::result::Result<(), ActivationError> {
         let mut session = Session::start(self.link.as_mut())?;
         let header = session.get_header()?;
-        let Some(profile) = session.find_simrig_profile(&header)? else {
+        let found = session.find_simrig_profile(&header)?;
+        self.last_search = Some((header.clone(), found.is_some()));
+        let Some(profile) = found else {
             return Ok(());
         };
         if profile.number() == header.active() {
@@ -203,15 +265,18 @@ impl Control {
 
     /// Copies the settings of a profile, as the base uses them now, to the profile of SimRig, and
     /// activates that one. A base without it gets it, after its other profiles.
-    pub fn copy_to_simrig_profile(&mut self, source: &Profile) -> Result<()> {
+    pub fn copy_to_simrig_profile(
+        &mut self,
+        source: &Profile,
+    ) -> std::result::Result<(), ActivationError> {
         let mut session = Session::start(self.link.as_mut())?;
         let header = session.get_header()?;
         if source.number() > header.last() {
-            return Err(ControlError::SourceChanged);
+            return Err(ControlError::SourceChanged.into());
         }
         let current = session.get_profile(source.number())?;
         if current.name() != source.name() {
-            return Err(ControlError::SourceChanged);
+            return Err(ControlError::SourceChanged.into());
         }
         let chosen = match session.find_simrig_profile(&header)? {
             Some(profile) => header.with_active(profile.number()),
@@ -225,9 +290,8 @@ impl Control {
     }
 
     /// Changes the active profile, if it is SimRig's, and returns it. `change` gets the profile as
-    /// the base has it now, and gives `None` for a setting that the firmware does not have. The base
-    /// uses the change immediately and forgets it without power, unless
-    /// [`Control::save_active_profile`] follows.
+    /// the base has it now, and gives `None` for a setting that the firmware does not have. Without
+    /// [`Control::save_active_profile`] the base forgets the change when it has no power.
     pub fn change_active_profile(
         &mut self,
         change: impl FnOnce(&Profile) -> Option<Profile>,
@@ -239,7 +303,7 @@ impl Control {
         if changed == current {
             return Ok(current);
         }
-        session.apply_profile(&changed, Instant::now() + ANSWER_TIME)?;
+        session.apply_profile(&changed)?;
         Ok(changed)
     }
 
@@ -250,7 +314,7 @@ impl Control {
         let header = session.get_header()?;
         let active = session.get_active_simrig_profile(&header)?;
         let last = session.get_last_profile(&header, &active)?;
-        session.save_profile(&active, &last, Instant::now() + SAVE_ANSWER_TIME)?;
+        session.save_profile(&active, &last)?;
         Ok(active)
     }
 }
@@ -411,7 +475,9 @@ impl<'a> Session<'a> {
 
     /// The active one if there are more. A new one is the last, so the search goes from there.
     fn find_simrig_profile(&mut self, header: &Header) -> Result<Option<Profile>> {
-        for number in iter::once(header.active()).chain(header.numbers().rev()) {
+        let active = header.active();
+        let others = header.numbers().rev().filter(|number| *number != active);
+        for number in iter::once(active).chain(others) {
             let profile = self.get_profile(number)?;
             if profile.is_simrig_profile() {
                 return Ok(Some(profile));
@@ -420,18 +486,19 @@ impl<'a> Session<'a> {
         Ok(None)
     }
 
-    /// The base uses the profile immediately, if it is the active one, and forgets it without power.
-    fn apply_profile(&mut self, profile: &Profile, deadline: Instant) -> Result<()> {
-        self.ask_until(Command::ApplyProfile, profile.message(), deadline)?;
+    /// The base uses the profile at once, if it is the active one, and forgets it without power.
+    fn apply_profile(&mut self, profile: &Profile) -> Result<()> {
+        self.ask(Command::ApplyProfile, profile.message())?;
         if self.get_profile(profile.number())? != *profile {
             return Err(ControlError::Refused);
         }
         Ok(())
     }
 
-    /// Writes a profile to the memory of the base, and the header with it. The base only writes when
-    /// it gets the last profile, so that one follows, as it is.
-    fn save_profile(&mut self, profile: &Profile, last: &Profile, deadline: Instant) -> Result<()> {
+    /// Writes a profile to the memory of the base, and the header with it. The base only writes
+    /// when it gets the last profile, so that one follows, as it is.
+    fn save_profile(&mut self, profile: &Profile, last: &Profile) -> Result<()> {
+        let deadline = Instant::now() + SAVE_ANSWER_TIME;
         if profile != last {
             self.ask_until(Command::SaveProfile, profile.message(), deadline)?;
         }
@@ -439,25 +506,43 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// Makes `profile`, with these settings, the active one, as `chosen` says, and saves both. If the
-    /// base does not take them, it gets back the choice and the active profile it had `before`.
-    fn activate(&mut self, before: &Header, chosen: &Header, profile: &Profile) -> Result<()> {
-        let previous = self.get_profile(before.active())?;
-        let last = self.get_last_profile(chosen, profile)?;
-        let deadline = Instant::now() + SAVE_ANSWER_TIME;
+    /// Makes `profile`, with these settings, the active one, as `chosen` says, and saves both. If
+    /// the base does not take them, it gets back the choice it had `before`.
+    fn activate(
+        &mut self,
+        before: &Header,
+        chosen: &Header,
+        profile: &Profile,
+    ) -> std::result::Result<(), ActivationError> {
+        let profile = profile.with_narrowed_end_stop();
+        let last = self.get_last_profile(chosen, &profile)?;
         let outcome = self
-            .write_header(chosen, deadline)
-            .and_then(|()| self.apply_profile(profile, deadline));
-        if outcome.is_err() && !self.is_lost {
-            let _ = self.ask(Command::WriteHeader, before.message());
-            let _ = self.ask(Command::ApplyProfile, previous.message());
+            .write_header(chosen)
+            .and_then(|()| self.apply_profile(&profile));
+        if let Err(e) = outcome {
+            return Err(match self.undo_choice(before) {
+                Ok(()) => ActivationError::Undone(e),
+                Err(_) => ActivationError::Unfinished(e),
+            });
         }
-        outcome?;
-        self.save_profile(profile, &last, deadline)
+        self.save_profile(&profile, &last)
+            .map_err(ActivationError::NotSaved)
     }
 
-    fn write_header(&mut self, header: &Header, deadline: Instant) -> Result<()> {
-        self.ask_until(Command::WriteHeader, header.message(), deadline)?;
+    fn undo_choice(&mut self, before: &Header) -> Result<()> {
+        // The base is another program's now.
+        if self.is_lost {
+            return Err(ControlError::Held);
+        }
+        let header = self.get_header();
+        if header.is_ok_and(|header| header.is_same_choice(before)) {
+            return Ok(());
+        }
+        self.write_header(before)
+    }
+
+    fn write_header(&mut self, header: &Header) -> Result<()> {
+        self.ask(Command::WriteHeader, header.message())?;
         if !self.get_header()?.is_same_choice(header) {
             return Err(ControlError::Refused);
         }
@@ -597,6 +682,7 @@ impl FakeBase {
         const APPLY_PROFILE: u8 = Command::ApplyProfile as u8;
         const SAVE_PROFILE: u8 = Command::SaveProfile as u8;
         let mut is_answered = true;
+        // Like the real one, it never has a software end stop wider than the rotation.
         match request.command {
             READ_VERSIONS => return Ok(Some(get("versions").unwrap_or_default())),
             READ_HEADER => return Ok(Some(get("header").unwrap_or_default())),
@@ -610,7 +696,9 @@ impl FakeBase {
                 });
                 return Ok(Some(profile));
             }
-            WRITE_HEADER if lines.contains_key("refuses-header") => return Ok(Some(Vec::new())),
+            WRITE_HEADER if lines.contains_key(fault::REFUSES_HEADER) => {
+                return Ok(Some(Vec::new()));
+            }
             WRITE_HEADER => {
                 let header = Header::parse(request.payload.clone())
                     .ok_or_else(|| io::Error::other("not a header"))?;
@@ -618,9 +706,13 @@ impl FakeBase {
                     lines.remove(&format!("profile-{number}"));
                 }
                 lines.insert("header".into(), format_hex(header.message()));
+                if lines.contains_key(fault::STOPS) {
+                    lines.insert(fault::STOPPED.into(), String::new());
+                    is_answered = false;
+                }
             }
-            APPLY_PROFILE if lines.contains_key("refuses") => return Ok(Some(Vec::new())),
-            APPLY_PROFILE if lines.contains_key("mute") => return Ok(None),
+            APPLY_PROFILE if lines.contains_key(fault::REFUSES) => return Ok(Some(Vec::new())),
+            APPLY_PROFILE if lines.contains_key(fault::MUTE) => return Ok(None),
             APPLY_PROFILE => {
                 let profile = get_profile(&request.payload)?;
                 let rotation = profile.get(Field::RotationDegrees).unwrap_or(u32::MAX);
@@ -639,7 +731,7 @@ impl FakeBase {
                 let (is_active, is_last) = (is(Header::active), is(Header::last));
                 lines.insert(format!("profile-{number}"), format_hex(&request.payload));
                 self.to_save.push(number);
-                if is_active && lines.contains_key("deaf") {
+                if is_active && lines.contains_key(fault::DEAF) {
                     is_answered = false;
                 } else if is_last {
                     let saves = lines.get("saves").and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -649,7 +741,7 @@ impl FakeBase {
                         let content = lines.get(&name).cloned().unwrap_or_default();
                         lines.insert(format!("saved-{name}"), content);
                     }
-                    is_answered = !lines.contains_key("silent");
+                    is_answered = !lines.contains_key(fault::SILENT);
                 }
             }
             command => {
@@ -668,9 +760,13 @@ impl Link for FakeBase {
         const UNLOCK: u8 = Command::Unlock as u8;
         let request =
             Message::from_report(report).ok_or_else(|| io::Error::other("a damaged report"))?;
-        let is_held = fs::read_to_string(&self.file)?
-            .lines()
-            .any(|line| line == "held");
+        let text = fs::read_to_string(&self.file)?;
+        let has = |fault: &str| text.lines().any(|line| line.trim_end() == fault);
+        if has(fault::STOPPED) {
+            self.answer = None;
+            return Ok(());
+        }
+        let is_held = has(fault::HELD);
         let mut answer = request.clone();
         answer.payload.clear();
         match request.command {
@@ -903,16 +999,21 @@ mod tests {
         let mine = profile_line(4, "Mine", "0a");
         let base = Base::new("lookup", &[VERSIONS, HEADER, &mine]);
         let (mut control, commands) = record(&base, 0);
-        let mut count_questions = || {
+        let count_questions = |control: &mut Control| {
             commands.borrow_mut().clear();
             control.get_state().unwrap();
             let questions = commands.borrow();
             questions.iter().filter(|c| **c == 0x04).count()
         };
-        assert_eq!(count_questions(), 1 + 1 + 7);
-        assert_eq!(count_questions(), 1);
+        // The active one is read twice: for its settings and for its name.
+        assert_eq!(count_questions(&mut control), 1 + 7);
+        assert_eq!(count_questions(&mut control), 1);
         base.set_text(&base.text().replace("08 07", "08 06"));
-        assert_eq!(count_questions(), 1 + 1 + 6);
+        assert_eq!(count_questions(&mut control), 1 + 6);
+        // To look for it at the start is enough too.
+        base.set_text(&base.text().replace("08 06", "08 05"));
+        control.activate_simrig_profile().unwrap();
+        assert_eq!(count_questions(&mut control), 1);
     }
 
     #[test]
@@ -958,9 +1059,7 @@ mod tests {
         commands.borrow_mut().clear();
         control.copy_to_simrig_profile(&profiles[4]).unwrap();
         // The memory is written once, with the last profile: the new one.
-        let commands = commands.borrow();
-        let writes = commands.iter().filter(|c| [3, 5, 6].contains(*c));
-        assert_eq!(writes.copied().collect::<Vec<u8>>(), [3, 6, 5]);
+        assert_eq!(list_writes(&commands), [3, 6, 5]);
         for _ in 0..2 {
             let new = profile_line(7, SIMRIG_PROFILE, "0a 48 05");
             for line in ["header 08 08 10 07 18 64", &mine, &last_line(), &new] {
@@ -997,7 +1096,7 @@ mod tests {
         let profiles = control.list_profiles().unwrap();
         let before = base.text();
         let error = control.copy_to_simrig_profile(&profiles[4]);
-        assert_eq!(error, Err(ControlError::Full));
+        assert_eq!(error, Err(ActivationError::NotTried(ControlError::Full)));
         assert_eq!(base.text(), before);
 
         // The profiles moved up: another program removed one after the user chose.
@@ -1007,35 +1106,94 @@ mod tests {
         ] {
             base.set_text(&changed);
             let error = control.copy_to_simrig_profile(&profiles[4]);
-            assert_eq!(error, Err(ControlError::SourceChanged));
+            let expected = ActivationError::NotTried(ControlError::SourceChanged);
+            assert_eq!(error, Err(expected));
             assert_eq!(base.text(), changed);
         }
     }
 
-    /// Whatever fails, the base goes on with the profile it had, and its memory is not written.
+    /// Whatever fails, the base goes on with the profile it had. Its memory is not written, and no
+    /// profile of the user is sent to it.
     #[test]
-    fn a_failed_activation_is_taken_back() {
-        for fault in ["refuses", "refuses-header", "mute"] {
+    fn a_failed_activation_is_undone() {
+        for (fault, expected, writes) in [
+            (fault::REFUSES_HEADER, ControlError::Refused, &[3][..]),
+            (fault::REFUSES, ControlError::Refused, &[3, 6, 3]),
+            (
+                fault::MUTE,
+                ControlError::NoAnswer(Command::ApplyProfile),
+                &[3, 6, 3],
+            ),
+        ] {
             let mine = profile_line(4, "Mine", "0a");
             let lines = [VERSIONS, HEADER, &mine, &last_line(), fault, "\n"];
             let base = Base::new("fault", &lines);
             let (mut control, commands) = record(&base, 0);
             let profiles = control.list_profiles().unwrap();
             commands.borrow_mut().clear();
-            let error = control.copy_to_simrig_profile(&profiles[4]).unwrap_err();
-            let expected = match fault {
-                "mute" => ControlError::NoAnswer(Command::ApplyProfile),
-                _ => ControlError::Refused,
-            };
-            assert_eq!(error, expected, "{fault}");
+            let error = control.copy_to_simrig_profile(&profiles[4]);
+            assert_eq!(error, Err(ActivationError::Undone(expected)), "{fault}");
             for line in [HEADER, &mine, &last_line()] {
                 assert!(base.has_line(line), "{fault}: {}", base.text());
             }
             assert!(!base.text().contains("saved"), "{fault}");
-            let commands = commands.borrow();
-            assert_eq!(commands[commands.len() - 3..], [0x03, 0x06, 0x01]);
-            assert!(!commands.contains(&0x05));
+            assert_eq!(list_writes(&commands), writes, "{fault}");
+            assert_eq!(commands.borrow().last(), Some(&0x01), "{fault}");
         }
+    }
+
+    #[test]
+    fn a_base_that_stops_in_an_activation_is_given_up_soon() {
+        let mine = profile_line(4, "Mine", "0a");
+        let lines = [VERSIONS, HEADER, &mine, fault::STOPS, "\n"];
+        let base = Base::new("stops", &lines);
+        let (mut control, commands) = record(&base, 0);
+        let profiles = control.list_profiles().unwrap();
+        let started_at = Instant::now();
+        let error = control.copy_to_simrig_profile(&profiles[4]);
+        let cause = ControlError::NoAnswer(Command::WriteHeader);
+        assert_eq!(error, Err(ActivationError::Unfinished(cause)));
+        assert!(started_at.elapsed() < Duration::from_secs(2));
+        assert_eq!(list_writes(&commands), [3, 3]);
+        assert!(!base.text().contains("saved"));
+    }
+
+    /// The new profile can be used, and it is not certain that the base keeps it.
+    #[test]
+    fn an_activation_without_an_answer_to_the_save_is_kept() {
+        let mine = profile_line(4, "Mine", "0a");
+        let lines = [VERSIONS, HEADER, &mine, fault::SILENT, "\n"];
+        let base = Base::new("unsaved", &lines);
+        let (mut control, commands) = record(&base, 0);
+        let profiles = control.list_profiles().unwrap();
+        let error = control.copy_to_simrig_profile(&profiles[4]);
+        let cause = ControlError::NoAnswer(Command::SaveProfile);
+        assert_eq!(error, Err(ActivationError::NotSaved(cause)));
+        assert_eq!(list_writes(&commands), [3, 6, 5]);
+        let state = control.get_state().unwrap();
+        assert_eq!(state.simrig_profile, SimrigProfile::Active);
+    }
+
+    /// The base would narrow the end stop by itself, and then not have what it was sent.
+    #[test]
+    fn a_copy_has_its_end_stop_inside_the_rotation() {
+        let settings = |end_stop| format!("0a 18 9c 04 b0 01 {end_stop}");
+        let mine = profile_line(4, "Mine", &settings("84 07"));
+        let base = Base::new("narrow", &[VERSIONS, HEADER, &mine]);
+        let mut control = Control::open(&base.usb).unwrap();
+        let profiles = control.list_profiles().unwrap();
+        control.copy_to_simrig_profile(&profiles[4]).unwrap();
+        let own = profile_line(7, SIMRIG_PROFILE, &settings("9c 04"));
+        for line in [&mine, &own] {
+            assert!(base.has_line(line), "{line}: {}", base.text());
+        }
+    }
+
+    /// The commands that change something.
+    fn list_writes(commands: &RefCell<Vec<u8>>) -> Vec<u8> {
+        let commands = commands.borrow();
+        let writes = commands.iter().filter(|c| [3, 5, 6].contains(*c));
+        writes.copied().collect()
     }
 
     /// A fake base that keeps the commands it got, and can lose the unlocks.
@@ -1118,35 +1276,57 @@ mod tests {
         assert!(!base.text().contains("saves"));
     }
 
-    /// The base gives the lock to another program in the middle of an operation.
-    #[test]
-    fn a_lost_lock_is_not_unlocked() {
-        struct Losing {
-            fake: FakeBase,
-            commands: Rc<RefCell<Vec<u8>>>,
-        }
-        impl Link for Losing {
-            fn send(&mut self, report: &Report) -> io::Result<()> {
-                self.commands.borrow_mut().push(report[1]);
-                self.fake.send(report)?;
-                if report[1] == Command::Lock as u8 {
-                    self.fake.session = Some(1 << 31);
-                }
-                Ok(())
+    /// A fake base that gives the lock to another program after a command.
+    struct Losing {
+        fake: FakeBase,
+        commands: Rc<RefCell<Vec<u8>>>,
+        after: Command,
+    }
+
+    impl Link for Losing {
+        fn send(&mut self, report: &Report) -> io::Result<()> {
+            self.commands.borrow_mut().push(report[1]);
+            self.fake.send(report)?;
+            if report[1] == self.after as u8 {
+                self.fake.session = Some(1 << 31);
             }
-            fn receive(&mut self) -> io::Result<Report> {
-                self.fake.receive()
-            }
+            Ok(())
         }
-        let base = ready("losing", "");
+
+        fn receive(&mut self) -> io::Result<Report> {
+            self.fake.receive()
+        }
+    }
+
+    fn lose_lock(base: &Base, after: Command) -> (Control, Rc<RefCell<Vec<u8>>>) {
         let commands = Rc::<RefCell<Vec<u8>>>::default();
-        let link = Box::new(Losing {
+        let link = Losing {
             fake: base.fake(),
             commands: Rc::clone(&commands),
-        });
-        let error = Control::new(link).get_state().unwrap_err();
-        assert_eq!(error, ControlError::Held);
+            after,
+        };
+        (Control::new(Box::new(link)), commands)
+    }
+
+    #[test]
+    fn a_lost_lock_is_not_unlocked() {
+        let base = ready("losing", "");
+        let (mut control, commands) = lose_lock(&base, Command::Lock);
+        assert_eq!(control.get_state().unwrap_err(), ControlError::Held);
         assert_eq!(*commands.borrow(), [0x00, 0x07]);
+    }
+
+    /// The other program has the base: SimRig sends it nothing more, not even to undo.
+    #[test]
+    fn an_activation_that_loses_the_lock_is_not_undone() {
+        let mine = profile_line(4, "Mine", "0a");
+        let own = profile_line(6, SIMRIG_PROFILE, "14");
+        let base = Base::new("taken", &[VERSIONS, HEADER, &mine, &own]);
+        let (mut control, commands) = lose_lock(&base, Command::WriteHeader);
+        let error = control.activate_simrig_profile();
+        assert_eq!(error, Err(ActivationError::Unfinished(ControlError::Held)));
+        let commands = commands.borrow();
+        assert_eq!(commands[commands.len() - 2..], [0x03, 0x02]);
     }
 
     #[test]
