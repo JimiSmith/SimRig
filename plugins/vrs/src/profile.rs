@@ -36,13 +36,24 @@ pub enum Field {
     LowPassCutoffFreq = 37,
 }
 
+/// The profile that SimRig makes in the base and changes. Those the user made are only read.
+pub const SIMRIG_PROFILE: &str = "__SimRig__Generated";
+
 const PROFILE_HEADER: u32 = 1;
+const PROFILE_NUMBER: u32 = 1;
+const PROFILE_NAME: u32 = 2;
 const TORQUE_UPPER_BOUND: u32 = 24;
+
+const PROFILE_COUNT: u32 = 1;
+const ACTIVE_PROFILE: u32 = 2;
+const MAX_PROFILE_COUNT: u32 = 3;
 
 /// One field of a message.
 struct Entry {
     number: u32,
     content: Content,
+    /// Where all of it is in the message, with its number.
+    whole: Range<usize>,
 }
 
 enum Content {
@@ -105,6 +116,7 @@ fn parse_entries(message: &[u8]) -> Option<Vec<Entry>> {
         entries.push(Entry {
             number: u32::try_from(key >> 3).ok()?,
             content,
+            whole: at..end,
         });
         at = end;
     }
@@ -142,37 +154,112 @@ fn find_bytes(message: &[u8], number: u32) -> Option<Range<usize>> {
     })
 }
 
-/// The number of a profile, from 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProfileNumber(u32);
+/// The same message with another content for a field, in the place that the number of the field
+/// gives it. `field` is the whole field, or empty to leave it out.
+fn replace_field(message: &[u8], number: u32, field: &[u8]) -> Option<Vec<u8>> {
+    let entries = parse_entries(message)?;
+    let kept = |is_kept: fn(u32, u32) -> bool| {
+        let kept = entries.iter().filter(move |e| is_kept(e.number, number));
+        kept.flat_map(|e| &message[e.whole.clone()]).copied()
+    };
+    let before = kept(|n, number| n < number);
+    let after = kept(|n, number| n > number);
+    Some(before.chain(field.iter().copied()).chain(after).collect())
+}
 
-impl ProfileNumber {
-    /// The payload that asks for this profile.
-    pub fn to_payload(self) -> Vec<u8> {
-        match self.0 {
-            0 => Vec::new(),
-            n => [vec![1 << 3], number_bytes(n)].concat(),
-        }
+/// A whole number as a field. Protocol Buffers leaves out a 0.
+fn number_field(number: u32, value: u32) -> Vec<u8> {
+    match value {
+        0 => Vec::new(),
+        value => [number_bytes(number << 3), number_bytes(value)].concat(),
     }
 }
 
-/// The profiles of a base, from the answer to
-/// [`ReadHeader`](crate::protocol::Command::ReadHeader).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProfileNumbers {
-    pub active: ProfileNumber,
-    pub last: ProfileNumber,
+fn bytes_field(number: u32, bytes: &[u8]) -> Vec<u8> {
+    let length = number_bytes(bytes.len() as u32);
+    [&number_bytes(number << 3 | 2), &length, bytes].concat()
 }
 
-impl ProfileNumbers {
+/// The number of a profile, from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ProfileNumber(u32);
+
+impl ProfileNumber {
+    /// From the header of a profile, or a payload that asks for one.
+    pub fn parse(message: &[u8]) -> Option<Self> {
+        parse_number_or_zero(message, PROFILE_NUMBER).map(Self)
+    }
+
+    /// The payload that asks for this profile.
+    pub fn to_payload(self) -> Vec<u8> {
+        number_field(PROFILE_NUMBER, self.0)
+    }
+}
+
+impl std::fmt::Display for ProfileNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// Which profiles a base has and which one it uses, as the base sent it in the answer to
+/// [`ReadHeader`](crate::protocol::Command::ReadHeader).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Header {
+    message: Vec<u8>,
+    /// Never 0.
+    count: u32,
+    active: ProfileNumber,
+}
+
+impl Header {
     /// `None` when the header does not say which profile is active, among the ones it counts.
-    pub fn parse(header: &[u8]) -> Option<Self> {
-        let (count, _) = find_number(header, 1)?;
-        let active = parse_number_or_zero(header, 2)?;
-        (active < count).then(|| Self {
+    pub fn parse(message: Vec<u8>) -> Option<Self> {
+        let (count, _) = find_number(&message, PROFILE_COUNT)?;
+        let active = parse_number_or_zero(&message, ACTIVE_PROFILE)?;
+        (active < count).then_some(Self {
+            message,
+            count,
             active: ProfileNumber(active),
-            last: ProfileNumber(count - 1),
         })
+    }
+
+    pub fn message(&self) -> &[u8] {
+        &self.message
+    }
+
+    pub fn active(&self) -> ProfileNumber {
+        self.active
+    }
+
+    pub fn last(&self) -> ProfileNumber {
+        ProfileNumber(self.count - 1)
+    }
+
+    pub fn numbers(&self) -> impl DoubleEndedIterator<Item = ProfileNumber> + use<> {
+        (0..self.count).map(ProfileNumber)
+    }
+
+    /// The same number of profiles, and the same one active.
+    pub fn is_same_choice(&self, other: &Self) -> bool {
+        (self.count, self.active) == (other.count, other.active)
+    }
+
+    /// The same profiles with another one active, or `None` when the base does not have it.
+    pub fn with_active(&self, number: ProfileNumber) -> Option<Self> {
+        let field = number_field(ACTIVE_PROFILE, number.0);
+        Self::parse(replace_field(&self.message, ACTIVE_PROFILE, &field)?)
+    }
+
+    /// One more profile, active, or `None` when the base is full.
+    pub fn with_new_profile(&self) -> Option<Self> {
+        let max = parse_number_or_zero(&self.message, MAX_PROFILE_COUNT)?;
+        if self.count >= max {
+            return None;
+        }
+        let field = number_field(PROFILE_COUNT, self.count + 1);
+        let header = Self::parse(replace_field(&self.message, PROFILE_COUNT, &field)?)?;
+        header.with_active(header.last())
     }
 }
 
@@ -187,7 +274,7 @@ impl Profile {
     /// `None` when the message is not whole or is not a profile.
     pub fn parse(message: Vec<u8>) -> Option<Self> {
         let header = find_bytes(&message, PROFILE_HEADER)?;
-        let number = ProfileNumber(parse_number_or_zero(&message[header], 1)?);
+        let number = ProfileNumber::parse(&message[header])?;
         Some(Self { message, number })
     }
 
@@ -207,9 +294,33 @@ impl Profile {
 
     pub fn name(&self) -> String {
         let header = self.header();
-        find_bytes(header, 2)
+        find_bytes(header, PROFILE_NAME)
             .map(|at| String::from_utf8_lossy(&header[at]).into_owned())
             .unwrap_or_default()
+    }
+
+    pub fn is_simrig_profile(&self) -> bool {
+        self.name() == SIMRIG_PROFILE
+    }
+
+    /// The same settings as the profile of SimRig, with this number.
+    pub fn to_simrig_profile(&self, number: ProfileNumber) -> Option<Self> {
+        let field = number_field(PROFILE_NUMBER, number.0);
+        let header = replace_field(self.header(), PROFILE_NUMBER, &field)?;
+        let name = bytes_field(PROFILE_NAME, SIMRIG_PROFILE.as_bytes());
+        let header = replace_field(&header, PROFILE_NAME, &name)?;
+        let header = bytes_field(PROFILE_HEADER, &header);
+        Self::parse(replace_field(&self.message, PROFILE_HEADER, &header)?)
+    }
+
+    /// The same profile with the software end stop inside the rotation, as the base narrows it.
+    pub fn with_narrowed_end_stop(&self) -> Self {
+        let rotation = self.get(Field::RotationDegrees);
+        let is_wider = rotation.is_some() && self.get(Field::SoftEndStopDegrees) > rotation;
+        let narrowed = rotation
+            .filter(|_| is_wider)
+            .and_then(|degrees| self.with(Field::SoftEndStopDegrees, degrees));
+        narrowed.unwrap_or_else(|| self.clone())
     }
 
     /// The value of a setting, or `None` when the firmware does not have it.
@@ -333,26 +444,73 @@ mod tests {
         assert_eq!(Profile::parse(vec![0x0a, 0xff, 0xff, 0x7f, 1]), None);
     }
 
+    /// The header of a real base: 7 profiles, number 4 active, 100 at most.
+    const HEADER: &[u8] = &[0x08, 7, 0x10, 4, 0x18, 100, 0x28, 3];
+
+    fn header(message: &[u8]) -> Header {
+        Header::parse(message.to_vec()).unwrap()
+    }
+
     #[test]
     fn the_active_profile() {
-        // The header of a real base: 7 profiles, number 4 active.
-        let header = [0x08, 7, 0x10, 4, 0x18, 100, 0x28, 3];
-        let ProfileNumbers { active, last } = ProfileNumbers::parse(&header).unwrap();
-        assert_eq!(last, ProfileNumber(6));
-        let number = active;
-        assert_eq!(number.to_payload(), [0x08, 4]);
+        let seven = header(HEADER);
+        assert_eq!(seven.last(), ProfileNumber(6));
+        assert_eq!(seven.active().to_payload(), [0x08, 4]);
+        assert_eq!(seven.numbers().count(), 7);
         // Profile 0 is active: its number is left out, in the request too.
-        let number = ProfileNumbers::parse(&[0x08, 7]).unwrap().active;
-        assert!(number.to_payload().is_empty());
-        for (header, why) in [
+        assert!(header(&[0x08, 7]).active().to_payload().is_empty());
+        for (message, why) in [
             (&[][..], "empty"),
             (&[0x08], "not whole"),
             (&[0x10, 4], "without a count"),
             (&[0x08, 4, 0x10, 4], "past the last profile"),
             (&[0x08, 7, 0x12, 1, 4], "the active one is not a number"),
         ] {
-            assert_eq!(ProfileNumbers::parse(header), None, "{why}");
+            assert_eq!(Header::parse(message.to_vec()), None, "{why}");
         }
+    }
+
+    #[test]
+    fn another_active_profile_keeps_the_rest_of_the_header() {
+        let six = header(HEADER).with_active(ProfileNumber(6)).unwrap();
+        assert_eq!(six.message(), [0x08, 7, 0x10, 6, 0x18, 100, 0x28, 3]);
+        let zero = six.with_active(ProfileNumber(0)).unwrap();
+        assert_eq!(zero.message(), [0x08, 7, 0x18, 100, 0x28, 3]);
+        let four = zero.with_active(ProfileNumber(4)).unwrap();
+        assert_eq!(four.message(), HEADER);
+        assert_eq!(four.with_active(ProfileNumber(7)), None);
+    }
+
+    #[test]
+    fn a_new_profile_is_the_last_and_active() {
+        let eight = header(HEADER).with_new_profile().unwrap();
+        assert_eq!(eight.message(), [0x08, 8, 0x10, 7, 0x18, 100, 0x28, 3]);
+        assert!(!eight.is_same_choice(&header(HEADER)));
+        assert_eq!(header(&[0x08, 7, 0x18, 7]).with_new_profile(), None);
+        assert_eq!(header(&[0x08, 7]).with_new_profile(), None);
+    }
+
+    #[test]
+    fn a_copy_has_the_settings_and_another_name() {
+        let copy = profile().to_simrig_profile(ProfileNumber(7)).unwrap();
+        assert_eq!(copy.number(), ProfileNumber(7));
+        assert_eq!(copy.name(), SIMRIG_PROFILE);
+        assert!(copy.is_simrig_profile() && !profile().is_simrig_profile());
+        let settings = &MESSAGE[10..];
+        assert!(copy.message().ends_with(settings));
+        assert_eq!(
+            copy.message().len(),
+            6 + SIMRIG_PROFILE.len() + settings.len()
+        );
+
+        // The number 0 is left out, and what the header has more is kept.
+        let message = [&[0x0a, 7, 0x08, 4, 0x12, 1, b'T', 0x18, 9], settings].concat();
+        let first = Profile::parse(message).unwrap();
+        let first = first.to_simrig_profile(ProfileNumber(0)).unwrap();
+        assert_eq!(first.number(), ProfileNumber(0));
+        assert_eq!(first.message()[..3], [0x0a, 23, 0x12]);
+        assert!(first.message()[..25].ends_with(&[b'd', 0x18, 9]));
+        assert!(first.message().ends_with(settings));
     }
 
     #[test]

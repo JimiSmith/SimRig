@@ -10,5 +10,6 @@ pub mod control;
 pub mod device;
 pub mod models;
 pub mod profile;
+pub mod profile_setup;
 pub mod protocol;
 pub mod settings;

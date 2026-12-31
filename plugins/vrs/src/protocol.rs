@@ -21,6 +21,8 @@ pub enum Command {
     Lock = 0x00,
     Unlock = 0x01,
     ReadHeader = 0x02,
+    /// Sets how many profiles there are and which one is active.
+    WriteHeader = 0x03,
     ReadProfile = 0x04,
     /// Keeps a profile. The base writes its memory when it gets the last one.
     SaveProfile = 0x05,

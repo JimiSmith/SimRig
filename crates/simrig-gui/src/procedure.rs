@@ -13,6 +13,9 @@ use crate::backend::Command;
 use crate::format;
 use crate::ui::{self, Rig, RowKind, Screen, SettingRow, StepElement};
 
+/// More options are a menu: side by side they can be wider than the window.
+const MAX_SEGMENTS: usize = 4;
+
 #[derive(Default)]
 pub struct ProcedureScreen {
     session: Option<String>,
@@ -406,7 +409,11 @@ fn field_row(
             row.checked = value.as_bool().unwrap_or(false);
         }
         ParamType::Choice { options } => {
-            row.kind = RowKind::Segmented;
+            row.kind = if options.len() <= MAX_SEGMENTS {
+                RowKind::Segmented
+            } else {
+                RowKind::Choice
+            };
             let current = value.as_str().unwrap_or_default();
             row.selected = options
                 .iter()
