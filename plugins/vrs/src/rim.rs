@@ -85,8 +85,8 @@ const TOP_DEADZONE_HELP: &str =
 const BOTTOM_DEADZONE_HELP: &str = "How far the paddle moves before the clutch does.";
 const ROTARY_HELP: &str = "Encoder gives one input per direction. 12 positions holds the input of \
                            the position, and pulsed gives it for a moment.";
-const ALT_BUTTON_HELP: &str =
-    "A button that changes what the others give while it is held, for up to 128 inputs.";
+const ALT_BUTTON_HELP: &str = "A button that gives no input itself, but changes what the others give \
+                               while it is held, for up to 128 inputs.";
 const ALT_BUTTON_CAVEAT: &str = "Linux gives games 80 of the 128 inputs, so some may not work.";
 
 const SETTINGS: &[Setting] = &[
