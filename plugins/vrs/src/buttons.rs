@@ -2,20 +2,20 @@
 
 /// The R295's, by HID button number, from the "Buttons mapping" drawing of its manual (v2.1). Each
 /// rotary has a mode: a button per position, or two for the direction (its 7th and 8th). Short, to
-/// fit the button tiles: L, C and R are sides.
+/// fit the button tiles: L, C and R are sides. Push L1 and R1 are the outer ones at the top.
 pub const R295: &[(u16, &str)] = &[
     (1, "Left shifter"),
     (2, "Right shifter"),
-    (3, "Push 1"),
-    (4, "Push 2"),
-    (5, "Push 3"),
-    (6, "Push 4"),
-    (7, "Push 5"),
-    (8, "Push 6"),
-    (9, "Push 7"),
-    (10, "Push 8"),
-    (11, "Push 9"),
-    (12, "Push 10"),
+    (3, "Push L1"),
+    (4, "Push L2"),
+    (5, "Push L3"),
+    (6, "Push L4"),
+    (7, "Push L5"),
+    (8, "Push R1"),
+    (9, "Push R2"),
+    (10, "Push R3"),
+    (11, "Push R4"),
+    (12, "Push R5"),
     (13, "Funky L push"),
     (14, "Funky L ccw"),
     (15, "Funky L cw"),

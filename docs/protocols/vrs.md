@@ -219,9 +219,10 @@ was unplugged and plugged in again, both profiles and the header were as sent, a
 not changed.
 
 The schema gives 0 to 25 for both alt keys, but the rim keeps 0 when it gets another number than
-those in the table (each one tried). They fit its buttons counted from 0, the two shifters first:
-push buttons 1 to 5 for the first key, and 6 to 10 for the second. That is not yet confirmed by
-pressing them.
+those in the table (each one tried). A number is the one of the button in the manual less 1: the
+five push buttons on the left for the first key, those on the right for the second. Confirmed by
+holding the buttons for 2 to 6 and for 9. While an alt button is held, it gives no input itself, and
+the input of a rotary's position goes off.
 
 Not known: what `configByte` means.
 
