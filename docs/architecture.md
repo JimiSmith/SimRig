@@ -762,12 +762,15 @@ works on distros without systemd.
 ### 6.3 Persistent settings
 
 How a setting survives with the app closed is up to the driver. The adapter only declares, for
-each parameter, whether it is persistent, and persists it when the app calls `param/save`:
+each parameter, whether it is persistent, and persists it when the app calls `param/save`. A value
+that the device forgets, with no driver to set it again, is `RestoredByApp`: the adapter keeps it and
+sets it when it finds the device, and the app says that it needs SimRig:
 
 ```rust
 pub enum Persistence {
-    Persistent,   // the driver (or the device) remembers it with the app closed and across replugs
-    Volatile,     // lasts until unplugged, or until a game changes it
+    Persistent,     // the driver (or the device) remembers it with the app closed and across replugs
+    RestoredByApp,  // SimRig remembers it, and sets it again when it finds the device
+    Volatile,       // lasts until unplugged, or until a game changes it
 }
 ```
 
@@ -859,7 +862,8 @@ Rules:
   `~/.config/simrig/presets/`.
 - The user applies a preset from the app (or `simrig-cli apply <preset>`). Applying it sets the
   values through the adapters and **saves them into the drivers as persistent settings** (§6.3):
-  from then on they are active with the app closed, until another preset is applied.
+  from then on they are active with the app closed, until another preset is applied. Those that are
+  `RestoredByApp` are active again once SimRig finds the device.
 - Nothing needs to be configured outside the app: no game launch options, no scripts.
 - **No automatic per-game switching in the app**: it would require a background process. A
   driver that wants to offer it may do so on its own (e.g. with its own service); the app is not

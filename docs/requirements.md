@@ -113,7 +113,8 @@ Later: button boxes, dashboards/displays, seat movers and bass shakers.
 - **FR-23** The app talks to devices only through the drivers' interfaces (evdev, FFB, sysfs,
   the device's configuration protocol), like a game. It never processes inputs at runtime.
 - **FR-24** Every parameter states whether it is persistent (the driver remembers it with the app
-  closed) or lasts only until unplugged. How it is persisted is up to the driver.
+  closed), set again by SimRig when it finds the device, or lasts only until unplugged. How it is
+  persisted is up to the driver.
 
 ### Setup wizard
 - **FR-30** System check: distro, kernel, Secure Boot, Wayland/X11 session.
@@ -173,12 +174,14 @@ Later: button boxes, dashboards/displays, seat movers and bass shakers.
 ### Presets
 - **FR-70** Named presets, applied manually from the app (or `simrig-cli apply <preset>`).
   Applying a preset saves its values into the drivers as persistent settings, so they stay active
-  with the app closed. No configuration outside the app is required (no game launch options).
+  with the app closed; SimRig keeps those that a device forgets without power. No configuration
+  outside the app is required (no game launch options).
 - **FR-71** Standard parameters in presets are portable across brands and apply to every component
   of their type, or to a specific component when the rig has several; custom parameters are stored
   per plugin and applied only when that plugin's device is present.
 - **FR-72** Persistent settings are applied by the driver when the device is plugged in, without
-  the app.
+  the app. For a device that forgets a value and has no driver to set it again, SimRig does so when
+  it finds the device, and the app says it.
 - **FR-73** Preset import/export for sharing.
 
 ### Development and diagnostics

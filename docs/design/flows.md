@@ -52,7 +52,8 @@ flowchart LR
 - **Home** (`home`): one card per device, placed like the real rig, each moving live with one big
   value. The rig header holds the preset picker (one click) and the overall state.
 - **Switch preset**: choosing a preset applies its values and saves them in the drivers; the
-  header confirms ("Applied and saved in the drivers"). Values a device cannot keep are applied
+  header confirms ("Applied and saved in the drivers"), and tells when SimRig has to set some of
+  them again. Values a device cannot keep are applied
   for the session and flagged.
 - **Nothing to do** is a success: the user looks, sees everything moving, closes the app.
 

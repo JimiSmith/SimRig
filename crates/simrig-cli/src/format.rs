@@ -37,6 +37,7 @@ fn range(ty: &ParamType) -> String {
 fn persistence(p: Persistence) -> &'static str {
     match p {
         Persistence::Persistent => "persistent",
+        Persistence::RestoredByApp => "set again by SimRig",
         Persistence::Volatile => "until unplugged",
     }
 }

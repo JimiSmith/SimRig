@@ -236,9 +236,10 @@ impl App {
             Update::PresetApplied {
                 name,
                 saved,
+                saved_by_app,
                 applied,
                 ignored,
-            } => this.preset_applied(name, saved, applied, ignored),
+            } => this.preset_applied(name, saved, saved_by_app, applied, ignored),
             Update::DriverDone { plugin, ok, text } => this.driver_done(plugin, ok, text),
             Update::Procedures { target, procedures } => this.flow_procedures(target, procedures),
             Update::Findings(findings) => this.findings_changed(findings),
@@ -709,20 +710,21 @@ impl App {
         self.send(Command::ApplyPreset(name));
     }
 
-    fn preset_applied(&mut self, name: String, saved: usize, applied: usize, ignored: Vec<String>) {
+    fn preset_applied(
+        &mut self,
+        name: String,
+        saved: usize,
+        saved_by_app: usize,
+        applied: usize,
+        ignored: Vec<String>,
+    ) {
         self.settings.preset = Some(name.clone());
         self.save_settings();
         let window = self.window();
         let rig = window.global::<Rig>();
         rig.set_preset(name.clone().into());
-        let note = if applied == 0 && ignored.is_empty() {
-            "Applied and saved in the drivers".to_string()
-        } else if saved == 0 {
-            "Applied until the devices are unplugged".to_string()
-        } else {
-            "Applied; some values last until unplugged".to_string()
-        };
-        rig.set_preset_note(note.into());
+        let is_complete = applied == 0 && ignored.is_empty();
+        rig.set_preset_note(describe_preset(saved, saved_by_app, is_complete).into());
         if !ignored.is_empty() {
             self.toast(
                 &format!(
@@ -854,9 +856,30 @@ fn set_geometry(window: &AppWindow, g: &Geometry) {
     geo.set_lever_angle(g.handbrake.lever.pulled_angle);
 }
 
+/// What became of the values of a preset. It is complete when all of them were saved.
+fn describe_preset(saved: usize, saved_by_app: usize, is_complete: bool) -> &'static str {
+    match (is_complete, saved_by_app) {
+        (true, 0) => "Applied and saved in the drivers",
+        (true, _) => "Applied and saved; SimRig sets some values again",
+        (false, _) if saved + saved_by_app == 0 => "Applied until the devices are unplugged",
+        (false, _) => "Applied; some values last until unplugged",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preset_says_when_simrig_has_to_set_values_again() {
+        assert_eq!(
+            describe_preset(3, 0, true),
+            "Applied and saved in the drivers"
+        );
+        assert!(describe_preset(3, 2, true).contains("SimRig sets some values again"));
+        assert!(describe_preset(0, 0, false).contains("until the devices are unplugged"));
+        assert!(describe_preset(0, 2, false).contains("some values last until unplugged"));
+    }
 
     #[test]
     fn a_still_card_is_unchanged() {

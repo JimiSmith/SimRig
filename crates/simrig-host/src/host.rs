@@ -1409,8 +1409,7 @@ impl Host {
                 let Support::Supported(ItemSpec::Param(spec)) = &item.support else {
                     continue;
                 };
-                let Some(value) =
-                    to_toml(&spec.value).filter(|_| spec.persistence == Persistence::Persistent)
+                let Some(value) = to_toml(&spec.value).filter(|_| spec.persistence.can_save())
                 else {
                     continue;
                 };
@@ -1421,9 +1420,11 @@ impl Host {
                 };
                 section.insert(item.id.clone(), value);
             }
-            for p in d.custom.iter().filter(|p| {
-                p.availability.is_supported() && p.persistence == Persistence::Persistent
-            }) {
+            for p in d
+                .custom
+                .iter()
+                .filter(|p| p.availability.is_supported() && p.persistence.can_save())
+            {
                 if let Some(value) = to_toml(&p.value) {
                     preset
                         .custom
@@ -1592,12 +1593,15 @@ impl Host {
             Persistence::Volatile => ApplyOutcome::Applied {
                 note: Some("lasts until unplugged".into()),
             },
-            Persistence::Persistent => match self.save(address, item) {
-                Ok(()) => ApplyOutcome::Saved,
-                Err(e) => ApplyOutcome::Applied {
-                    note: Some(format!("not saved: {e}")),
-                },
-            },
+            Persistence::Persistent | Persistence::RestoredByApp => {
+                match self.save(address, item) {
+                    Ok(()) if persistence == Persistence::RestoredByApp => ApplyOutcome::SavedByApp,
+                    Ok(()) => ApplyOutcome::Saved,
+                    Err(e) => ApplyOutcome::Applied {
+                        note: Some(format!("not saved: {e}")),
+                    },
+                }
+            }
         };
         (entry(outcome), false)
     }

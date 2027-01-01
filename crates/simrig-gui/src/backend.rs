@@ -13,6 +13,7 @@ use simrig_host::{
 };
 use simrig_model::{DeviceInfo, ProcedureState, Value};
 
+use crate::component::{SAVED_IN_DRIVER, depends_on_another_item, describe_save};
 use crate::sampling::{STILL_HZ, Sampling};
 use crate::settings::GraphicsMode;
 
@@ -162,6 +163,7 @@ pub enum Update {
     PresetApplied {
         name: String,
         saved: usize,
+        saved_by_app: usize,
         applied: usize,
         ignored: Vec<String>,
     },
@@ -584,7 +586,11 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
             dirty.components.insert(address);
             false
         }
-        Command::Save { address, items } => {
+        Command::Save { address, mut items } => {
+            // Another value, set after them, can have turned some off: they would not be saved.
+            if let Ok(c) = host.find(&address) {
+                items.retain(|item| !depends_on_another_item(&c.description, item));
+            }
             let mut errors = Vec::new();
             for item in &items {
                 if let Err(e) = host.save(&address, item) {
@@ -594,8 +600,11 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
             match errors.first() {
                 None => deliver(Update::Done {
                     ok: true,
-                    text: "Saved in the driver: restored every time the device is plugged in."
-                        .into(),
+                    text: match host.find(&address) {
+                        Ok(c) => describe_save(&c.description, &items),
+                        Err(_) => SAVED_IN_DRIVER,
+                    }
+                    .into(),
                 }),
                 Some(e) => fail(e.clone()),
             }
@@ -652,11 +661,13 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
                 Ok(preset) => {
                     let entries = host.apply_preset(&preset);
                     let mut saved = 0;
+                    let mut saved_by_app = 0;
                     let mut applied = 0;
                     let mut ignored = Vec::new();
                     for e in entries {
                         match e.outcome {
                             ApplyOutcome::Saved => saved += 1,
+                            ApplyOutcome::SavedByApp => saved_by_app += 1,
                             ApplyOutcome::Applied { .. } => applied += 1,
                             ApplyOutcome::Ignored(why) => {
                                 ignored.push(format!("{} {}: {why}", e.target, e.item))
@@ -666,6 +677,7 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
                     deliver(Update::PresetApplied {
                         name,
                         saved,
+                        saved_by_app,
                         applied,
                         ignored,
                     });
