@@ -592,7 +592,8 @@ fn requests(log: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Puts a script between the host and the adapter that keeps a copy of every request.
+/// Puts a script between the host and the adapter that keeps a copy of every request. It writes the
+/// copy first, so a request with an answer is in the log.
 fn record_requests(env: &Env) -> (Host, PathBuf) {
     let options = env.options();
     let dir = env.root.join("plugins").join("sim");
@@ -611,7 +612,8 @@ fn record_requests(env: &Env) -> (Host, PathBuf) {
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\ntee '{}' | '{}' \"$@\"\n",
+            "#!/bin/sh\nwhile IFS= read -r line; do\n    printf '%s\\n' \"$line\" >>'{}'\n    \
+             printf '%s\\n' \"$line\"\ndone | '{}' \"$@\"\n",
             log.display(),
             env!("CARGO_BIN_EXE_simrig-plugin-sim")
         ),
