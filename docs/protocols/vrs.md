@@ -104,6 +104,10 @@ The schema imports `SimSettings.proto`, which only the app has:
 The base takes up to 100 profiles. A number past the last profile answers with the default values,
 not with an error: read `num_profiles` first. Profile 0 is named "Default".
 
+A name seems to have 15 bytes at most in the base, and to be cut there. VRS One lets the user type
+63, but the longest name on the base has 15 and stops in the middle of a word. A new profile with a
+name of 19 was not taken as it was sent.
+
 ## Settings (confirmed on firmware 1.27)
 
 The 28 settings of a profile. The last column is where each is in SimRig (architecture §3.2);

@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use hidapi::HidApi;
 
 use crate::models::{BASE, VENDOR};
-use crate::profile::{Field, Header, Profile, ProfileNumber, Versions};
+use crate::profile::{Field, Header, MAX_NAME_BYTES, Profile, ProfileNumber, Versions};
 use crate::protocol::{
     Command, MAX_PAYLOAD_BYTES, Message, NO_SESSION, REPORT_ID, REPORT_SIZE, Report,
 };
@@ -34,6 +34,8 @@ pub mod fault {
     pub const REFUSES: &str = "refuses";
     /// It ignores a header.
     pub const REFUSES_HEADER: &str = "refuses-header";
+    /// It takes one header and ignores the next ones.
+    pub const REFUSES_UNDO: &str = "refuses-undo";
     /// It ignores a profile to use, and does not answer.
     pub const MUTE: &str = "mute";
     /// It does not answer when it gets the active profile to save.
@@ -69,8 +71,8 @@ pub enum ControlError {
     Held,
     /// The answer is missing or makes no sense.
     NoAnswer(Command),
-    /// The base kept another value.
-    Refused,
+    /// The base has something else than it got.
+    Refused(Command),
     /// The base uses a profile that is not SimRig's.
     OtherProfile,
     /// The profile to copy is not what it was when the user chose it.
@@ -93,7 +95,7 @@ impl fmt::Display for ControlError {
             Self::Denied(path) => write!(f, "No permission to open {}.", path.display()),
             Self::Held => f.write_str("Another program is changing the base, such as VRS One."),
             Self::NoAnswer(command) => write!(f, "The base did not answer ({command:?})."),
-            Self::Refused => f.write_str("The base did not take the value."),
+            Self::Refused(command) => write!(f, "The base did not take the value ({command:?})."),
             Self::OtherProfile => {
                 f.write_str("The base uses another profile now, and SimRig only changes its own.")
             }
@@ -144,7 +146,11 @@ impl fmt::Display for ActivationError {
         match self {
             Self::NotTried(e) => e.fmt(f),
             Self::Undone(e) => {
-                write!(f, "The base goes on with the profile it had. {e}")
+                write!(
+                    f,
+                    "The base did not confirm the SimRig profile, and has the one active that it \
+                     had before. It can use other settings until it is switched off and on. {e}"
+                )
             }
             Self::Unfinished(e) => write!(f, "{} {e}", ControlError::HalfChanged),
             Self::NotSaved(e) => write!(
@@ -490,7 +496,7 @@ impl<'a> Session<'a> {
     fn apply_profile(&mut self, profile: &Profile) -> Result<()> {
         self.ask(Command::ApplyProfile, profile.message())?;
         if self.get_profile(profile.number())? != *profile {
-            return Err(ControlError::Refused);
+            return Err(ControlError::Refused(Command::ApplyProfile));
         }
         Ok(())
     }
@@ -544,7 +550,7 @@ impl<'a> Session<'a> {
     fn write_header(&mut self, header: &Header) -> Result<()> {
         self.ask(Command::WriteHeader, header.message())?;
         if !self.get_header()?.is_same_choice(header) {
-            return Err(ControlError::Refused);
+            return Err(ControlError::Refused(Command::WriteHeader));
         }
         Ok(())
     }
@@ -673,6 +679,10 @@ impl FakeBase {
         let get_profile = |payload: &[u8]| {
             Profile::parse(payload.to_vec())
                 .filter(|p| header.as_ref().is_some_and(|h| p.number() <= h.last()))
+                .and_then(|p| {
+                    let name = p.name().into_bytes();
+                    p.with_header(p.number(), &name[..name.len().min(MAX_NAME_BYTES)])
+                })
                 .ok_or_else(|| io::Error::other("not a profile of the base"))
         };
         const READ_VERSIONS: u8 = Command::ReadVersions as u8;
@@ -682,7 +692,8 @@ impl FakeBase {
         const APPLY_PROFILE: u8 = Command::ApplyProfile as u8;
         const SAVE_PROFILE: u8 = Command::SaveProfile as u8;
         let mut is_answered = true;
-        // Like the real one, it never has a software end stop wider than the rotation.
+        // Like the real one, it cuts long names, and never has a software end stop wider than the
+        // rotation.
         match request.command {
             READ_VERSIONS => return Ok(Some(get("versions").unwrap_or_default())),
             READ_HEADER => return Ok(Some(get("header").unwrap_or_default())),
@@ -706,6 +717,9 @@ impl FakeBase {
                     lines.remove(&format!("profile-{number}"));
                 }
                 lines.insert("header".into(), format_hex(header.message()));
+                if lines.contains_key(fault::REFUSES_UNDO) {
+                    lines.insert(fault::REFUSES_HEADER.into(), String::new());
+                }
                 if lines.contains_key(fault::STOPS) {
                     lines.insert(fault::STOPPED.into(), String::new());
                     is_answered = false;
@@ -726,10 +740,11 @@ impl FakeBase {
                 lines.insert(name, format_hex(profile.message()));
             }
             SAVE_PROFILE => {
-                let number = get_profile(&request.payload)?.number();
+                let profile = get_profile(&request.payload)?;
+                let number = profile.number();
                 let is = |of: fn(&Header) -> ProfileNumber| header.as_ref().map(of) == Some(number);
                 let (is_active, is_last) = (is(Header::active), is(Header::last));
-                lines.insert(format!("profile-{number}"), format_hex(&request.payload));
+                lines.insert(format!("profile-{number}"), format_hex(profile.message()));
                 self.to_save.push(number);
                 if is_active && lines.contains_key(fault::DEAF) {
                     is_answered = false;
@@ -955,7 +970,7 @@ mod tests {
         let base = ready("refuses", "refuses\n");
         let mut control = Control::open(&base.usb).unwrap();
         let error = control.set(Field::Damping, 11).unwrap_err();
-        assert!(matches!(error, ControlError::Refused), "{error:?}");
+        assert!(matches!(error, ControlError::Refused(_)), "{error:?}");
     }
 
     #[test]
@@ -1117,8 +1132,16 @@ mod tests {
     #[test]
     fn a_failed_activation_is_undone() {
         for (fault, expected, writes) in [
-            (fault::REFUSES_HEADER, ControlError::Refused, &[3][..]),
-            (fault::REFUSES, ControlError::Refused, &[3, 6, 3]),
+            (
+                fault::REFUSES_HEADER,
+                ControlError::Refused(Command::WriteHeader),
+                &[3][..],
+            ),
+            (
+                fault::REFUSES,
+                ControlError::Refused(Command::ApplyProfile),
+                &[3, 6, 3],
+            ),
             (
                 fault::MUTE,
                 ControlError::NoAnswer(Command::ApplyProfile),
@@ -1156,6 +1179,20 @@ mod tests {
         assert!(started_at.elapsed() < Duration::from_secs(2));
         assert_eq!(list_writes(&commands), [3, 3]);
         assert!(!base.text().contains("saved"));
+    }
+
+    /// The base answers to the undo and ignores it: only its header tells.
+    #[test]
+    fn an_undo_is_checked() {
+        let mine = profile_line(4, "Mine", "0a");
+        let faults = [fault::MUTE, "\n", fault::REFUSES_UNDO, "\n"].concat();
+        let base = Base::new("undo", &[VERSIONS, HEADER, &mine, &faults]);
+        let (mut control, commands) = record(&base, 0);
+        let profiles = control.list_profiles().unwrap();
+        let error = control.copy_to_simrig_profile(&profiles[4]);
+        let cause = ControlError::NoAnswer(Command::ApplyProfile);
+        assert_eq!(error, Err(ActivationError::Unfinished(cause)));
+        assert_eq!(list_writes(&commands), [3, 6, 3]);
     }
 
     /// The new profile can be used, and it is not certain that the base keeps it.
