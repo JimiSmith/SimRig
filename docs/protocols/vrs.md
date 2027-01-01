@@ -51,7 +51,7 @@ unlock, after an error too.
 | `0x1a` | discard what was applied and not saved | `SettingsProfileHeader` with the profile's number | confirmed |
 | `0x15` | read the calibration header | not studied | from the app |
 | `0x17` | read a calibration profile | answer: the schema's `Calibration` | from the app |
-| `0x03` | write the header: how many profiles, and which one is active | `SettingsHeader` | confirmed for the active one |
+| `0x03` | write the header: how many profiles, and which one is active | `SettingsHeader` | confirmed |
 | `0x05` | keep a profile; the last one makes the base write its memory | `SettingsProfile` | confirmed |
 | `0x09`, `0x0d` | stop, save a calibration | not studied | from the app |
 | `0x16`, `0x18` | write the calibration header, a calibration profile | not studied | from the app |
@@ -87,6 +87,11 @@ Confirmed with 7 profiles, number 4 active and its damping one higher: sent alon
 the base was switched off; followed by the last profile, as the base had it, it was kept and no
 other profile changed. The header does not have to be written.
 
+Adding a profile was tried with the same base: `0x03` with 8 profiles and number 7 active, `0x06`
+with the new profile, then one `0x05` with it, since it is the active and the last one. After the
+base was switched off and on, it had the 8 profiles, the new one as sent and active, and the other 7
+as before. So the write of the memory keeps the header too.
+
 ## The base describes itself (confirmed)
 
 Payloads are Protocol Buffers messages. The base holds the source of its own schema, a gzip file
@@ -104,8 +109,9 @@ The schema imports `SimSettings.proto`, which only the app has:
 The base takes up to 100 profiles. A number past the last profile answers with the default values,
 not with an error: read `num_profiles` first. Profile 0 is named "Default".
 
-The app cuts a profile name to 15 bytes before it sends it (from the app). What the base does with a
-longer one is not known.
+The app cuts a profile name to 15 bytes before it sends it (from the app). The base does not take a
+longer one as it is: a new profile with a name of 19 bytes was not the same when read back, and with
+a name of 13 it was.
 
 ## Settings (confirmed on firmware 1.27)
 
@@ -153,13 +159,8 @@ only in the legacy mode, 31 to 37 only in the advanced one, none of them in the 
 
 ## Not known yet
 
-- Whether one `0x05` is enough when the active profile is also the last one, as the rule above
-  suggests: it was tried with number 4 of 7 only.
-- Whether the base takes one more profile the way the app adds it. It was tried once, with a name of
-  19 bytes, and the base did not take it as sent: the header or the profile read back was another
-  one. The attempt was undone, and then the header and the 7 profiles were as before.
-- Whether the header is kept without power after the last `0x05`: only the choice of another profile
-  was tried, without saving.
+- What the base does with a name longer than 15 bytes: whether it cuts the name or ignores the whole
+  profile.
 - Whether a profile written with some settings missing keeps their values or resets them. Until that
   is known, read the whole profile, change it and write it back whole.
 - What the header's `config_byte_a` means.
