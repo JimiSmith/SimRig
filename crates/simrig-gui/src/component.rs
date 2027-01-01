@@ -122,6 +122,8 @@ impl ComponentScreen {
             }
             if is_open {
                 self.opened.insert(item, saved);
+                // What another value turned off cannot be set by an undo.
+                self.opened.retain(|item, _| values.contains_key(item));
             }
         }
     }
@@ -1072,6 +1074,19 @@ mod tests {
             outcomes(&[("rotation", Some(540.0))]),
         );
         assert!(screen.unsaved.is_empty());
+    }
+
+    /// A saved switch can turn another value off: an undo could not set that one.
+    #[test]
+    fn a_value_that_is_gone_after_a_save_is_not_undone() {
+        let mut screen = saving_screen();
+        let left = values(&[("rotation", 540.0)]);
+        let failed = outcomes(&[("rotation", None)]);
+        screen.record_save(ADDRESS, true, &left, failed);
+        assert!(screen.opened.contains_key("ffb_strength"));
+        let saved = outcomes(&[("rotation", Some(540.0))]);
+        screen.record_save(ADDRESS, true, &left, saved);
+        assert_eq!(screen.opened, left);
     }
 
     #[test]
