@@ -254,6 +254,7 @@ pub struct Caveat { pub reason: CaveatReason, pub detail: Option<String> }
 pub enum CaveatReason {
     WriteOnly,   // "the device does not report this value, so the last value set is shown."
     Unverified,  // "the driver accepts it, but it is not confirmed on this device."
+    Partial,     // "it works only in part."
 }
 
 pub trait Component {
@@ -1341,8 +1342,7 @@ rotation and software end stop changed, damping saved and kept without power, th
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, the profile
 added and kept without power, a setting saved and kept without power, and the clutch paddles,
-shifters, rotaries, undo and presets). Not tried yet on a real R295: the inputs that the others give
-while an alt button is held.
+shifters, rotaries, alt buttons, undo and presets).
 
 ## 12. Decisions
 
