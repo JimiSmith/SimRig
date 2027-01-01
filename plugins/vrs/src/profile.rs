@@ -39,7 +39,7 @@ pub enum Field {
 /// The profile that SimRig makes in the base and changes. Those the user made are only read.
 pub const SIMRIG_PROFILE: &str = "__SimRig__Gen";
 
-/// The longest name that a base keeps. It cuts a longer one, which is then not the one sent.
+/// The longest name that VRS One gives a profile. A base may not take a longer one.
 pub const MAX_NAME_BYTES: usize = 15;
 const _: () = assert!(SIMRIG_PROFILE.len() <= MAX_NAME_BYTES);
 
@@ -504,6 +504,9 @@ mod tests {
         assert_eq!(copy.number(), ProfileNumber(7));
         assert_eq!(copy.name(), SIMRIG_PROFILE);
         assert!(copy.is_simrig_profile() && !profile().is_simrig_profile());
+        let longer = format!("{SIMRIG_PROFILE}er");
+        let longer = copy.with_header(copy.number(), longer.as_bytes()).unwrap();
+        assert!(!longer.is_simrig_profile());
         let settings = &MESSAGE[10..];
         assert!(copy.message().ends_with(settings));
         assert_eq!(

@@ -104,9 +104,8 @@ The schema imports `SimSettings.proto`, which only the app has:
 The base takes up to 100 profiles. A number past the last profile answers with the default values,
 not with an error: read `num_profiles` first. Profile 0 is named "Default".
 
-A name seems to have 15 bytes at most in the base, and to be cut there. VRS One lets the user type
-63, but the longest name on the base has 15 and stops in the middle of a word. A new profile with a
-name of 19 was not taken as it was sent.
+The app cuts a profile name to 15 bytes before it sends it (from the app). What the base does with a
+longer one is not known.
 
 ## Settings (confirmed on firmware 1.27)
 
@@ -156,8 +155,11 @@ only in the legacy mode, 31 to 37 only in the advanced one, none of them in the 
 
 - Whether one `0x05` is enough when the active profile is also the last one, as the rule above
   suggests: it was tried with number 4 of 7 only.
-- Whether the base takes one more profile the way the app adds it, and whether the header is kept
-  without power after the last `0x05`: only the choice of another profile was tried, without saving.
+- Whether the base takes one more profile the way the app adds it. It was tried once, with a name of
+  19 bytes, and the base did not take it as sent: the header or the profile read back was another
+  one. The attempt was undone, and then the header and the 7 profiles were as before.
+- Whether the header is kept without power after the last `0x05`: only the choice of another profile
+  was tried, without saving.
 - Whether a profile written with some settings missing keeps their values or resets them. Until that
   is known, read the whole profile, change it and write it back whole.
 - What the header's `config_byte_a` means.
