@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use simrig_plugin_sdk::prelude::*;
 
 use crate::control::DeviceState;
-use crate::profile::{Field, Profile, Version};
+use crate::profile::{Field, Profile, Version, Versions};
 
 /// What SimRig knows of the settings of one kind of device.
 pub struct Schema {
@@ -122,6 +122,16 @@ pub const fn custom(
 }
 
 impl Schema {
+    /// What the user reads on a firmware that SimRig was not tried with.
+    pub fn describe_untested(&self, versions: &Versions) -> Option<String> {
+        (versions.firmware != self.tested_firmware).then(|| {
+            format!(
+                "Tried with firmware {} only, and this {} has {}.",
+                self.tested_firmware, self.noun, versions.firmware
+            )
+        })
+    }
+
     pub fn find_setting(&self, place: Place) -> Option<&'static Setting> {
         self.settings.iter().find(|s| s.place == place)
     }
@@ -153,7 +163,7 @@ impl Limit {
 }
 
 impl Values {
-    fn spec(&self, current: u32) -> ParamSpec {
+    pub fn spec(&self, current: u32) -> ParamSpec {
         match *self {
             Values::Number { min, max, step, .. } => ParamSpec::float(
                 f64::from(current.clamp(min, max)),
@@ -171,7 +181,7 @@ impl Values {
     }
 
     /// The number on the device for a value of SimRig.
-    fn to_raw(self, value: &Value) -> Result<u32> {
+    pub fn to_raw(self, value: &Value) -> Result<u32> {
         let raw = match (self, value) {
             (Values::Switch, Value::Bool(on)) => Some(u32::from(*on)),
             (Values::Choice(choices), Value::Choice(id)) => {
@@ -229,12 +239,7 @@ impl Setting {
             return Support::depends_on(need.what, Value::Choice(need.choice.1.into()));
         }
         let spec = self.values.spec(current).persistent();
-        let untested = (state.versions.firmware != schema.tested_firmware).then(|| {
-            format!(
-                "Tried with firmware {} only, and this {} has {}.",
-                schema.tested_firmware, schema.noun, state.versions.firmware
-            )
-        });
+        let untested = schema.describe_untested(&state.versions);
         let caveat = match (self.caveat, untested) {
             (None, None) => return Support::Supported(spec),
             (Some(part), None) => Caveat::partial(part),

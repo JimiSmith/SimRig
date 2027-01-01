@@ -9,6 +9,7 @@ pub mod components;
 pub mod control;
 pub mod device;
 pub mod device_settings;
+pub mod leds;
 pub mod models;
 pub mod profile;
 pub mod profile_setup;

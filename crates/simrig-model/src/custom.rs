@@ -93,6 +93,11 @@ impl CustomParam {
         self
     }
 
+    pub fn restored_by_app(mut self) -> Self {
+        self.persistence = Persistence::RestoredByApp;
+        self
+    }
+
     pub fn advanced(mut self) -> Self {
         self.advanced = true;
         self

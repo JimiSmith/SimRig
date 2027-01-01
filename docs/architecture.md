@@ -762,12 +762,15 @@ works on distros without systemd.
 ### 6.3 Persistent settings
 
 How a setting survives with the app closed is up to the driver. The adapter only declares, for
-each parameter, whether it is persistent, and persists it when the app calls `param/save`:
+each parameter, whether it is persistent, and persists it when the app calls `param/save`. A value
+that the device forgets, with no driver to set it again, is `RestoredByApp`: the adapter keeps it and
+sets it when it finds the device, and the app says that it needs SimRig:
 
 ```rust
 pub enum Persistence {
-    Persistent,   // the driver (or the device) remembers it with the app closed and across replugs
-    Volatile,     // lasts until unplugged, or until a game changes it
+    Persistent,     // the driver (or the device) remembers it with the app closed and across replugs
+    RestoredByApp,  // SimRig remembers it, and sets it again when it finds the device
+    Volatile,       // lasts until unplugged, or until a game changes it
 }
 ```
 
@@ -861,6 +864,7 @@ Rules:
   values through the adapters and then **saves them into the drivers as persistent settings**
   (§6.3): from then on they are active with the app closed, until another preset is applied. Every
   value is set before the first one is saved, so a driver never saves a half-applied preset.
+  Values that are `RestoredByApp` are active again once SimRig finds the device.
 - Nothing needs to be configured outside the app: no game launch options, no scripts.
 - **No automatic per-game switching in the app**: it would require a background process. A
   driver that wants to offer it may do so on its own (e.g. with its own service); the app is not
@@ -1302,8 +1306,10 @@ The base narrows the software end stop with the rotation and never widens it aga
 remembers the one that was meant and sends it with the next rotation, so undoing a change or
 applying a preset gets both back.
 
-The commands that move the motor, light the LEDs, erase the settings, start a firmware update or
-change the torque limit are not in the plugin's type of commands, so it cannot send them. Every
+The commands that move the motor, erase the settings, start a firmware update or change the torque
+limit are not in the plugin's type of commands, so it cannot send them. The one that colors the LEDs
+of the R295 has the number that moves the motor of a base, so it has a type of its own, which only a
+link opened by the product id of the rim takes. Every
 operation locks the device and unlocks it, after an error too, and the adapter ignores Ctrl+C and a
 logout, which would stop it halfway: it ends when the app is gone. While another program holds the
 device (VRS One, the official app), the change fails with that reason. On a base with a firmware too
@@ -1322,9 +1328,15 @@ descriptor declares 128 buttons, but the kernel's input interface gives only 80 
 the manual names are all there. The plugin ships its own picture of it (§4.1). The analog paddle
 mode is a standard parameter; the master clutch, the bite point, the dead zones, the shifters, the
 mode of each rotary and the alt buttons are custom ones. The rim keeps the shifters' attack point
-half the hysteresis away from both ends, which the plugin handles as the end stop of the base. The
-LEDs are not supported yet: they ignore the brightness in the profile, and VRS One sends their
-colors, already dimmed, with a command of its own.
+half the hysteresis away from both ends, which the plugin handles as the end stop of the base.
+
+Its LEDs have a color for each push button and each rotary, as custom parameters, and the standard
+brightness. They are not in a profile: the rim neither tells its colors nor keeps them without
+power. They are `RestoredByApp` (§6.3): the plugin keeps the saved ones in `vrs-r295-leds.toml`, next
+to its configuration file, and sends them when it finds the rim. A switch, off at first, makes them
+available: until it is on, nothing is sent and the rim keeps its own, also when a preset is applied.
+The rim ignores the brightness in its profile, so the plugin sends darker colors, as VRS One does.
+The rev bar and the side lights stay dark: they need telemetry.
 
 **The driver** is the one of the standard force feedback bases, with SimRig's udev rules for VRS:
 the bundled universal-pidff on kernels older than 6.15, shared with the other plugins. udev lists
@@ -1342,7 +1354,7 @@ rotation and software end stop changed, damping saved and kept without power, th
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, the profile
 added and kept without power, a setting saved and kept without power, and the clutch paddles,
-shifters, rotaries, alt buttons, undo and presets).
+shifters, rotaries, alt buttons, undo and presets, and which LED is where and its colors).
 
 ## 12. Decisions
 

@@ -976,9 +976,6 @@ fn a_rim_and_its_settings() {
     let mode = host.param(&address, "analog_paddle_mode").unwrap();
     assert_eq!(mode.value, Value::Choice("dual".into()));
     assert!(mode.caveat.is_none());
-    let why = reason(&mut host, &address, "led_brightness");
-    assert!(why.contains("its LEDs ignore it"), "{why}");
-    let choice = |id: &str| Value::Choice(id.into());
     for (id, value) in [
         ("master_clutch", choice("right")),
         ("clutch_bite_point", Value::Float(50.0)),
@@ -1025,6 +1022,230 @@ fn a_rim_and_its_settings() {
     host.save(&address, "custom.left_top_deadzone").unwrap();
     assert_eq!(rim.profile("saved-profile-1"), expected);
     assert_eq!(rim.profile("profile-0").unwrap().message(), RIM_PROFILE);
+}
+
+/// The colors of a new R295 as VRS One has them: the push buttons L1 to L5 and R1 to R5, and the
+/// left, right and center rotary.
+const STOCK_COLORS: [[u8; 3]; 13] = [
+    [255, 255, 0],
+    [0, 255, 0],
+    [0, 0, 255],
+    [170, 255, 255],
+    [255, 0, 0],
+    [0, 255, 255],
+    [255, 255, 0],
+    [255, 0, 255],
+    [255, 170, 255],
+    [255, 255, 0],
+    [0, 255, 255],
+    [0, 255, 0],
+    [255, 0, 0],
+];
+
+/// What the rim gets for these colors: 60 LEDs, each as green, red, blue.
+fn led_bytes(colors: [[u8; 3]; 13], brightness_percent: u32) -> String {
+    let dark = [[0; 3]; 14];
+    let rotaries = colors[10..].iter().flat_map(|color| [*color; 12]);
+    let leds = colors[..10].iter().copied().chain(dark).chain(rotaries);
+    let bytes: Vec<String> = leds
+        .flat_map(|[red, green, blue]| [green, red, blue])
+        .map(|level| (u32::from(level) * brightness_percent + 50) / 100)
+        .map(|level| format!("{level:02x}"))
+        .collect();
+    bytes.join(" ")
+}
+
+const COLOR_CONTROL: &str = "custom.color_control";
+
+fn choice(id: &str) -> Value {
+    Value::Choice(id.into())
+}
+
+/// Off and on again, with SimRig started after it: the rim has its own colors.
+fn restart_rim(rim: &Fake) -> (Host, String) {
+    rim.remove_line("leds");
+    rim.start()
+}
+
+/// Sets values and saves them, as the app does: first all the values, then all the saves.
+fn set_and_save(host: &mut Host, address: &str, values: &[(&str, Value)]) {
+    for (item, value) in values {
+        host.set(address, item, value.clone()).unwrap();
+    }
+    for (item, _) in values {
+        host.save(address, item).unwrap();
+    }
+}
+
+/// The rim keeps its own colors until the user wants those of SimRig.
+#[test]
+fn the_leds_are_left_alone_until_simrig_controls_them() {
+    let rim = plug_rim_with_settings("rim-leds-off");
+    let (mut host, address) = rim.start();
+    let control = custom(&mut host, &address, "color_control");
+    assert_eq!(control.value, Value::Bool(false));
+    assert_eq!(control.persistence, Persistence::Persistent);
+    let why = reason(&mut host, &address, "led_brightness");
+    assert!(why.contains("color control is on"), "{why}");
+    let why = custom_reason(&mut host, &address, "led_push_left_1");
+    assert!(why.contains("color control is on"), "{why}");
+    assert_eq!(rim.line("leds"), None);
+    assert!(host.problems().is_empty(), "{:?}", host.problems());
+
+    host.set(&address, COLOR_CONTROL, Value::Bool(true))
+        .unwrap();
+    assert_eq!(rim.line("leds"), Some(led_bytes(STOCK_COLORS, 50)));
+    for (id, color) in [
+        ("led_push_left_1", "yellow"),
+        ("led_push_right_4", "pink"),
+        ("led_left_rotary", "cyan"),
+        ("led_right_rotary", "green"),
+        ("led_center_rotary", "red"),
+    ] {
+        let param = custom(&mut host, &address, id);
+        assert_eq!(param.value, choice(color), "{id}");
+        assert_eq!(param.persistence, Persistence::RestoredByApp, "{id}");
+        let caveat = param.caveat.unwrap();
+        assert_eq!(caveat.reason, CaveatReason::WriteOnly, "{id}");
+    }
+    let brightness = host.param(&address, "led_brightness").unwrap();
+    assert_eq!(brightness.value, Value::Float(50.0));
+    assert_eq!(brightness.persistence, Persistence::RestoredByApp);
+
+    // Nothing is sent any more, and the colors are still there for the next time.
+    host.set(&address, "custom.led_push_left_1", choice("red"))
+        .unwrap();
+    rim.remove_line("leds");
+    host.set(&address, COLOR_CONTROL, Value::Bool(false))
+        .unwrap();
+    assert_eq!(rim.line("leds"), None);
+    let shown = custom(&mut host, &address, "led_push_left_1").value;
+    assert_eq!(shown, choice("red"));
+}
+
+/// The rim forgets its colors without power, so SimRig gives it the saved ones again.
+#[test]
+fn saved_led_colors_come_back_after_a_replug() {
+    let rim = plug_rim_with_settings("rim-leds");
+    let (mut host, address) = rim.start();
+    let profile = rim.profile("profile-1");
+    let mut colors = STOCK_COLORS;
+    let on = (COLOR_CONTROL, Value::Bool(true));
+    set_and_save(&mut host, &address, std::slice::from_ref(&on));
+    colors[0] = [255, 0, 0];
+    host.set(&address, "custom.led_push_left_1", choice("red"))
+        .unwrap();
+    assert_eq!(rim.line("leds"), Some(led_bytes(colors, 50)));
+
+    drop(host);
+    let (mut host, address) = restart_rim(&rim);
+    let stock = led_bytes(STOCK_COLORS, 50);
+    assert_eq!(rim.line("leds"), Some(stock), "nobody saved the red one");
+    let values = [
+        ("custom.led_push_left_1", choice("red")),
+        ("custom.led_center_rotary", choice("blue")),
+        ("led_brightness", Value::Float(20.0)),
+    ];
+    set_and_save(&mut host, &address, &values);
+    assert_eq!(rim.line("saves"), None, "the memory of the rim has none");
+
+    drop(host);
+    let (mut host, address) = restart_rim(&rim);
+    colors[12] = [0, 0, 255];
+    assert_eq!(rim.line("leds"), Some(led_bytes(colors, 20)));
+    let shown = custom(&mut host, &address, "led_center_rotary").value;
+    assert_eq!(shown, choice("blue"));
+    let brightness = host.param(&address, "led_brightness").unwrap();
+    assert_eq!(brightness.value, Value::Float(20.0));
+    assert_eq!(rim.profile("profile-1"), profile);
+
+    set_and_save(&mut host, &address, &[(COLOR_CONTROL, Value::Bool(false))]);
+    drop(host);
+    let _running = restart_rim(&rim);
+    assert_eq!(rim.line("leds"), None, "SimRig does not control them now");
+}
+
+/// A preset made before the user wanted the colors of SimRig does not send any.
+#[test]
+fn a_preset_has_the_led_colors_only_when_simrig_controls_them() {
+    let rim = plug_rim_with_settings("rim-leds-preset");
+    let (mut host, address) = rim.start();
+    let without = host.capture_preset("Without").unwrap();
+    for entry in host.apply_preset(&without) {
+        assert!(!entry.item.contains("led_"), "{entry:?}");
+    }
+    assert_eq!(rim.line("leds"), None);
+
+    let mut colors = STOCK_COLORS;
+    colors[9] = [0, 0, 0];
+    for (item, value) in [
+        (COLOR_CONTROL, Value::Bool(true)),
+        ("custom.led_push_right_5", choice("off")),
+        ("led_brightness", Value::Float(100.0)),
+    ] {
+        host.set(&address, item, value).unwrap();
+    }
+    let with = host.capture_preset("With").unwrap();
+    host.apply_preset(&without);
+    rim.remove_line("leds");
+    for entry in host.apply_preset(&with) {
+        let expected = if entry.item.contains("led_") {
+            ApplyOutcome::SavedByApp
+        } else {
+            ApplyOutcome::Saved
+        };
+        assert_eq!(entry.outcome, expected, "{}", entry.item);
+    }
+    assert_eq!(rim.line("leds"), Some(led_bytes(colors, 100)));
+}
+
+/// The colors are not in a profile of the rim: they need none of SimRig's. A firmware that SimRig was
+/// not tried with is marked, as for the settings.
+#[test]
+fn the_leds_need_no_simrig_profile() {
+    let rim = plug_rim("rim-leds-no-profile", 10);
+    let (mut host, address) = rim.start();
+    host.set(&address, COLOR_CONTROL, Value::Bool(true))
+        .unwrap();
+    assert_eq!(rim.line("leds"), Some(led_bytes(STOCK_COLORS, 50)));
+    let caveat = host.param(&address, "led_brightness").unwrap().caveat;
+    let detail = caveat.and_then(|caveat| caveat.detail).unwrap();
+    assert!(detail.contains("Tried with firmware 1.9 only"), "{detail}");
+    assert_eq!(rim.profile("profile-0").unwrap().message(), RIM_PROFILE);
+}
+
+/// A color that the rim did not get is not shown.
+#[test]
+fn led_colors_are_not_changed_while_another_program_has_the_rim() {
+    let rim = plug_rim_with_settings("rim-leds-held");
+    let (mut host, address) = rim.start();
+    let item = "custom.led_push_left_1";
+    host.set(&address, COLOR_CONTROL, Value::Bool(true))
+        .unwrap();
+    rim.set_line(fault::HELD, &[]);
+    let error = host.set(&address, item, choice("blue")).unwrap_err();
+    assert!(error.to_string().contains("Another program"), "{error}");
+    let shown = custom(&mut host, &address, "led_push_left_1").value;
+    assert_eq!(shown, choice("yellow"));
+}
+
+/// The number of the command could mean something else to it.
+#[test]
+fn a_rim_with_an_older_firmware_gets_no_saved_led_colors() {
+    let rim = plug_rim_with_settings("rim-leds-old");
+    let (mut host, address) = rim.start();
+    set_and_save(&mut host, &address, &[(COLOR_CONTROL, Value::Bool(true))]);
+    drop(host);
+    rim.set_line("versions", &[0x0a, 2, 8, 3, 0x12, 4, 8, 1, 0x10, 8]);
+    let (mut host, address) = restart_rim(&rim);
+    for id in ["color_control", "led_push_left_1"] {
+        let why = custom_reason(&mut host, &address, id);
+        assert!(why.contains("firmware of the rim is too old"), "{why}");
+    }
+    // Time for the looks at the device that follow.
+    thread::sleep(Duration::from_millis(600));
+    host.poll();
+    assert_eq!(rim.line("leds"), None);
 }
 
 /// Two axes when the paddles are independent, and then no bite point.
@@ -1144,8 +1365,10 @@ fn a_rim_with_an_older_firmware_has_no_settings() {
     rim.set_line("header", &[8, 2, 0x18, 100, 0x20, 1]);
     let before = fs::read_to_string(rim.file()).unwrap();
     let (mut host, address) = rim.start();
-    let why = reason(&mut host, &address, "analog_paddle_mode");
-    assert!(why.contains("firmware of the rim is too old"), "{why}");
+    for item in ["analog_paddle_mode", "led_brightness"] {
+        let why = reason(&mut host, &address, item);
+        assert!(why.contains("firmware of the rim is too old"), "{why}");
+    }
     // The buttons and the clutch work all the same.
     let inputs = host.read_inputs(&address).unwrap();
     assert_eq!(

@@ -16,6 +16,7 @@ hidapi = { version = "2.6", default-features = false, features = ["linux-native-
 signal-hook = { version = "0.4", default-features = false }
 simrig-plugin-kit.workspace = true
 simrig-plugin-sdk.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 simrig-driver = { workspace = true, features = ["testing"] }

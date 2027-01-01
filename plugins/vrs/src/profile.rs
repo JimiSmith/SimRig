@@ -161,7 +161,7 @@ fn number_field(number: u32, value: u32) -> Vec<u8> {
     }
 }
 
-fn bytes_field(number: u32, bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn bytes_field(number: u32, bytes: &[u8]) -> Vec<u8> {
     let length = number_bytes(bytes.len() as u32);
     [&number_bytes(number << 3 | 2), &length, bytes].concat()
 }

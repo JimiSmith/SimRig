@@ -211,22 +211,31 @@ impl Component for Wheel {
     }
 
     fn custom_params(&mut self) -> Vec<CustomParam> {
-        let settings = &mut self.device.borrow_mut().settings;
-        let settings = settings.as_mut();
-        settings
+        let mut device = self.device.borrow_mut();
+        let settings = device.settings.as_mut();
+        let mut params = settings
             .map(DeviceSettings::list_custom_params)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some((leds, state)) = device.get_leds_and_state() {
+            params.extend(leds.list_custom_params(state, params.len() as i32));
+        }
+        params
     }
 
     fn set_custom(&mut self, id: &str, value: &Value) -> Result<()> {
-        self.device
-            .borrow_mut()
-            .get_settings()?
-            .set_custom(id, value)
+        let mut device = self.device.borrow_mut();
+        match &mut device.leds {
+            Some(leds) if leds.has_custom_param(id) => leds.set_custom(id, value),
+            _ => device.get_settings()?.set_custom(id, value),
+        }
     }
 
-    fn save(&mut self, _item: &str, _value: &Value, _host: &mut HostLink<'_>) -> Result<()> {
-        self.device.borrow_mut().get_settings()?.save()
+    fn save(&mut self, item: &str, _value: &Value, _host: &mut HostLink<'_>) -> Result<()> {
+        let mut device = self.device.borrow_mut();
+        match &device.leds {
+            Some(leds) if leds.has_item(item) => leds.save(),
+            _ => device.get_settings()?.save(),
+        }
     }
 
     fn procedures(&mut self) -> Vec<ProcedureDescriptor> {
@@ -280,17 +289,22 @@ impl SteeringWheel for Wheel {
     }
 
     fn param(&mut self, param: SteeringWheelParam) -> Support<ParamSpec> {
-        if param == SteeringWheelParam::LedBrightness {
-            return Support::Unsupported(Unsupported::not_in_driver().with_detail(
-                "The rim has a brightness setting, but its LEDs ignore it. VRS One dims the \
-                 colors that it sends instead.",
-            ));
+        let mut device = self.device.borrow_mut();
+        if param == SteeringWheelParam::LedBrightness
+            && let Some((leds, state)) = device.get_leds_and_state()
+        {
+            return leds.create_brightness_spec(state);
         }
-        self.device.borrow_mut().get_spec(Place::Rim(param))
+        device.get_spec(Place::Rim(param))
     }
 
     fn set_param(&mut self, param: SteeringWheelParam, value: &Value) -> Result<()> {
         let mut device = self.device.borrow_mut();
+        if param == SteeringWheelParam::LedBrightness
+            && let Some(leds) = &mut device.leds
+        {
+            return leds.set_brightness(value);
+        }
         device
             .get_settings()?
             .set_standard(Place::Rim(param), value)

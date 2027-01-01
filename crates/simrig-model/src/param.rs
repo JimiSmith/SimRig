@@ -9,8 +9,18 @@ use crate::value::{CurvePoint, Value, ValueKind};
 pub enum Persistence {
     /// The driver (or the device) remembers it with the app closed and across replugs.
     Persistent,
+    /// SimRig remembers it, and sets it again when it finds the device, which forgets it without
+    /// power.
+    RestoredByApp,
     /// Lasts until the device is unplugged, or until a game changes it.
     Volatile,
+}
+
+impl Persistence {
+    /// A save keeps the value, so it is part of a preset.
+    pub fn can_save(self) -> bool {
+        self != Persistence::Volatile
+    }
 }
 
 /// A parameter as declared by a plugin: its type and range, current value and persistence.
@@ -64,6 +74,11 @@ impl ParamSpec {
 
     pub fn persistent(mut self) -> Self {
         self.persistence = Persistence::Persistent;
+        self
+    }
+
+    pub fn restored_by_app(mut self) -> Self {
+        self.persistence = Persistence::RestoredByApp;
         self
     }
 

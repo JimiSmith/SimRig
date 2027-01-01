@@ -44,6 +44,8 @@ pub struct Preset {
 pub enum ApplyOutcome {
     /// Set and saved into the driver: active with the app closed.
     Saved,
+    /// Set and saved by SimRig, which sets it again when it finds the device.
+    SavedByApp,
     /// Set, but not saved (the value lasts until unplugged, or saving failed: see the note).
     Applied { note: Option<String> },
     /// Not applied, with the reason.

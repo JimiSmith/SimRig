@@ -1,6 +1,8 @@
 //! The messages of the settings protocol of VRS devices (`docs/protocols/vrs.md`): a request and
 //! its answer are each one HID feature report.
 
+use crate::profile::bytes_field;
+
 pub const REPORT_ID: u8 = 0x66;
 pub const REPORT_SIZE: usize = 512;
 /// The session in the answer to an unlock: no program holds the device.
@@ -29,6 +31,36 @@ pub enum Command {
     /// Uses a profile until the device loses power.
     ApplyProfile = 0x06,
     ReadVersions = 0x07,
+}
+
+/// The commands that only a rim gets: the same number moves the motor of a base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RimCommand {
+    /// Colors the LEDs until the rim loses power. The rim does not answer it.
+    SetLeds = 0x0f,
+}
+
+/// Red, green and blue.
+pub type Rgb = [u8; 3];
+
+pub const LED_COUNT: usize = 60;
+
+/// The colors of all the LEDs of an R295: 10 for the push buttons, 10 in the rev bar, 4 at the
+/// sides, and 12 for each rotary, from the left one to the right one and the center one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LedFrame(pub [Rgb; LED_COUNT]);
+
+impl LedFrame {
+    /// The field `set_leds_all` of the schema. The LEDs take green first.
+    pub fn to_payload(&self) -> Vec<u8> {
+        const SET_LEDS_ALL: u32 = 1;
+        let leds = self
+            .0
+            .iter()
+            .flat_map(|[red, green, blue]| [*green, *red, *blue]);
+        bytes_field(SET_LEDS_ALL, &leds.collect::<Vec<u8>>())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1409,8 +1409,7 @@ impl Host {
                 let Support::Supported(ItemSpec::Param(spec)) = &item.support else {
                     continue;
                 };
-                let Some(value) =
-                    to_toml(&spec.value).filter(|_| spec.persistence == Persistence::Persistent)
+                let Some(value) = to_toml(&spec.value).filter(|_| spec.persistence.can_save())
                 else {
                     continue;
                 };
@@ -1421,9 +1420,11 @@ impl Host {
                 };
                 section.insert(item.id.clone(), value);
             }
-            for p in d.custom.iter().filter(|p| {
-                p.availability.is_supported() && p.persistence == Persistence::Persistent
-            }) {
+            for p in d
+                .custom
+                .iter()
+                .filter(|p| p.availability.is_supported() && p.persistence.can_save())
+            {
                 if let Some(value) = to_toml(&p.value) {
                     preset
                         .custom
@@ -1530,7 +1531,8 @@ impl Host {
                 SetValue::Volatile => ApplyOutcome::Applied {
                     note: Some("lasts until unplugged".into()),
                 },
-                SetValue::Unsaved => match self.save(&address, &item) {
+                SetValue::Unsaved(persistence) => match self.save(&address, &item) {
+                    Ok(()) if persistence == Persistence::RestoredByApp => ApplyOutcome::SavedByApp,
                     Ok(()) => ApplyOutcome::Saved,
                     Err(e) => ApplyOutcome::Applied {
                         note: Some(format!("not saved: {e}")),
@@ -1590,7 +1592,7 @@ impl Host {
         }
         match persistence {
             Persistence::Volatile => SetValue::Volatile,
-            Persistence::Persistent => SetValue::Unsaved,
+            persistence => SetValue::Unsaved(persistence),
         }
     }
 
@@ -1616,8 +1618,8 @@ enum SetValue {
     /// Depends on another item (`DependsOn`), for the reason given.
     Waiting(String),
     Volatile,
-    /// Set and persistent: it must be saved.
-    Unsaved,
+    /// Set, and to be saved: this is how it is kept then.
+    Unsaved(Persistence),
 }
 
 fn parse<T: serde::de::DeserializeOwned>(message: &Message) -> Option<T> {

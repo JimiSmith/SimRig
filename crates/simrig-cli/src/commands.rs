@@ -207,6 +207,7 @@ pub fn preset(host: &mut Host, command: PresetCommand) -> Result<()> {
             for e in host.apply_preset(&preset) {
                 let outcome = match e.outcome {
                     ApplyOutcome::Saved => "saved".to_string(),
+                    ApplyOutcome::SavedByApp => "saved (set again by SimRig)".to_string(),
                     ApplyOutcome::Applied { note: Some(note) } => format!("applied ({note})"),
                     ApplyOutcome::Applied { note: None } => "applied".to_string(),
                     ApplyOutcome::Ignored(why) => format!("ignored: {why}"),

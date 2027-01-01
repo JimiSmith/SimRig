@@ -17,13 +17,15 @@ use hidapi::HidApi;
 use crate::models::VENDOR;
 use crate::profile::{Header, MAX_NAME_BYTES, Profile, ProfileNumber, Versions};
 use crate::protocol::{
-    Command, MAX_PAYLOAD_BYTES, Message, NO_SESSION, REPORT_ID, REPORT_SIZE, Report,
+    Command, LedFrame, MAX_PAYLOAD_BYTES, Message, NO_SESSION, REPORT_ID, REPORT_SIZE, Report,
+    RimCommand,
 };
+use crate::rim;
 use crate::settings::Schema;
 
 /// The fake device of tests: a file in a USB device directory outside `/sys`. Each line is a name
-/// and a message in hex, such as `header` or `profile-4`, with `saved-` in front for what its
-/// memory has. `saves` counts the writes to it. A line can also be a [`fault`].
+/// and bytes in hex: `header`, `profile-4` or `leds`, with `saved-` in front for what its memory
+/// has. `saves` counts the writes to it. A line can also be a [`fault`].
 pub const FAKE_DEVICE: &str = "simrig-fake-vrs";
 
 /// What a fake device can do wrong.
@@ -208,13 +210,7 @@ pub struct Control {
 impl Control {
     /// Opens the settings of a USB device. One without the settings report gets nothing.
     pub fn open(usb: &Path, schema: &'static Schema) -> Result<Self> {
-        let fake = usb.join(FAKE_DEVICE);
-        let link: Box<dyn Link> = if !usb.starts_with("/sys") && fake.is_file() {
-            Box::new(FakeDevice::new(fake, schema))
-        } else {
-            Box::new(Hidraw::open(&find_node(usb, schema.product)?)?)
-        };
-        Ok(Self::new(link, schema))
+        Ok(Self::new(open_link(usb, schema)?, schema))
     }
 
     fn new(link: Box<dyn Link>, schema: &'static Schema) -> Self {
@@ -346,27 +342,72 @@ impl Control {
     }
 }
 
+/// Opens the node of the product of the schema, and no other.
+fn open_link(usb: &Path, schema: &'static Schema) -> Result<Box<dyn Link>> {
+    let fake = usb.join(FAKE_DEVICE);
+    Ok(if !usb.starts_with("/sys") && fake.is_file() {
+        Box::new(FakeDevice::new(fake, schema))
+    } else {
+        Box::new(Hidraw::open(
+            &find_node(usb, schema.product)?,
+            schema.product,
+        )?)
+    })
+}
+
+/// An open R295, and never another device: a session with it takes a [`RimCommand`] too.
+struct RimLink(Box<dyn Link>);
+
+impl RimLink {
+    fn open(usb: &Path) -> Result<Self> {
+        open_link(usb, &rim::SCHEMA).map(Self)
+    }
+}
+
+impl Link for RimLink {
+    fn send(&mut self, report: &Report) -> io::Result<()> {
+        self.0.send(report)
+    }
+
+    fn receive(&mut self) -> io::Result<Report> {
+        self.0.receive()
+    }
+}
+
+/// Colors the LEDs of an R295, until it loses power.
+pub fn set_rim_leds(usb: &Path, leds: &LedFrame) -> Result<()> {
+    let mut link = RimLink::open(usb)?;
+    let mut session = Session::start(&mut link)?;
+    session
+        .channel
+        .send_rim_command(RimCommand::SetLeds, &leds.to_payload())
+}
+
 /// Asks the device and takes its answers.
-struct Channel<'a> {
-    link: &'a mut dyn Link,
+struct Channel<'a, L: Link + ?Sized> {
+    link: &'a mut L,
     session: u32,
     operation: u32,
     sequence: u32,
 }
 
-impl Channel<'_> {
+impl Channel<'_, RimLink> {
+    /// The rim does not answer these commands.
+    fn send_rim_command(&mut self, command: RimCommand, payload: &[u8]) -> Result<()> {
+        self.send_request(command as u8, payload).map(|_| ())
+    }
+}
+
+impl<L: Link + ?Sized> Channel<'_, L> {
     fn ask(&mut self, command: Command, payload: &[u8]) -> Result<Vec<u8>> {
         self.ask_until(command, payload, Instant::now() + ANSWER_TIME)
     }
 
-    fn ask_until(
-        &mut self,
-        command: Command,
-        payload: &[u8],
-        deadline: Instant,
-    ) -> Result<Vec<u8>> {
+    /// Returns the message, as the answer repeats most of it. Any number goes: use it only through
+    /// a method that takes the type of a command.
+    fn send_request(&mut self, command: u8, payload: &[u8]) -> Result<Message> {
         let request = Message {
-            command: command as u8,
+            command,
             session: self.session,
             operation: self.operation,
             sequence: self.sequence,
@@ -379,6 +420,16 @@ impl Channel<'_> {
         self.link
             .send(&report)
             .map_err(|e| ControlError::Io(e.to_string()))?;
+        Ok(request)
+    }
+
+    fn ask_until(
+        &mut self,
+        command: Command,
+        payload: &[u8],
+        deadline: Instant,
+    ) -> Result<Vec<u8>> {
+        let request = self.send_request(command as u8, payload)?;
         while Instant::now() < deadline {
             thread::sleep(ANSWER_DELAY);
             // Too early, or damaged: the next try tells.
@@ -425,14 +476,14 @@ impl Channel<'_> {
 
 /// The device, held: no other program can change it. Dropping the session lets the device go, after
 /// an error too, or it would refuse every program.
-struct Session<'a> {
-    channel: Channel<'a>,
+struct Session<'a, L: Link + ?Sized> {
+    channel: Channel<'a, L>,
     /// Another program has the device now: an unlock would take it from that program.
     is_lost: bool,
 }
 
-impl<'a> Session<'a> {
-    fn start(link: &'a mut dyn Link) -> Result<Self> {
+impl<'a, L: Link + ?Sized> Session<'a, L> {
+    fn start(link: &'a mut L) -> Result<Self> {
         let mut channel = Channel {
             link,
             session: *SESSION_ID,
@@ -582,7 +633,7 @@ impl<'a> Session<'a> {
     }
 }
 
-impl Drop for Session<'_> {
+impl<L: Link + ?Sized> Drop for Session<'_, L> {
     fn drop(&mut self) {
         if !self.is_lost {
             self.channel.unlock();
@@ -639,7 +690,8 @@ struct Hidraw {
 }
 
 impl Hidraw {
-    fn open(path: &Path) -> Result<Self> {
+    /// The node can belong to another device by now: only one of this product counts.
+    fn open(path: &Path, product: u16) -> Result<Self> {
         // hidapi gives errors as text only, and a missing permission has its own answer here.
         if let Err(e) = OpenOptions::new().read(true).write(true).open(path) {
             return Err(match e.kind() {
@@ -654,6 +706,12 @@ impl Hidraw {
         let device = HidApi::new()
             .and_then(|api| api.open_path(&path))
             .map_err(|e| ControlError::Io(e.to_string()))?;
+        let opened = device
+            .get_device_info()
+            .map_err(|e| ControlError::Io(e.to_string()))?;
+        if (opened.vendor_id(), opened.product_id()) != (VENDOR, product) {
+            return Err(ControlError::NoNode);
+        }
         Ok(Self { device })
     }
 }
@@ -726,6 +784,7 @@ impl FakeDevice {
         const READ_PROFILE: u8 = Command::ReadProfile as u8;
         const APPLY_PROFILE: u8 = Command::ApplyProfile as u8;
         const SAVE_PROFILE: u8 = Command::SaveProfile as u8;
+        const SET_LEDS: u8 = RimCommand::SetLeds as u8;
         let mut is_answered = true;
         // Like the real one, it keeps the limited setting inside its range. It cuts long names:
         // what the real one does with them is not known.
@@ -782,6 +841,13 @@ impl FakeDevice {
                     }
                     is_answered = !lines.contains_key(fault::SILENT);
                 }
+            }
+            SET_LEDS if self.schema.product == rim::PRODUCT => {
+                let leds = request.payload.strip_prefix(&[0x0a, 180, 1]);
+                let leds = leds.filter(|leds| leds.len() == 180);
+                let leds = leds.ok_or_else(|| io::Error::other("not the colors of 60 LEDs"))?;
+                lines.insert("leds".into(), format_hex(leds));
+                is_answered = false;
             }
             command => {
                 return Err(io::Error::other(format!("unknown command {command:#04x}")));
@@ -858,6 +924,7 @@ mod tests {
     use super::*;
     use crate::base::{self, DAMPING};
     use crate::profile::{Field, SIMRIG_PROFILE};
+    use crate::protocol::LED_COUNT;
 
     const VERSIONS: &str = "versions 0a 02 08 04 12 04 08 01 10 1b\n";
     /// 7 profiles, number 4 active, 100 at most.
@@ -1573,6 +1640,15 @@ mod tests {
         fs::create_dir_all(hid.join("hidraw/hidraw7")).unwrap();
         fs::write(hid.join("report_descriptor"), descriptor).unwrap();
         base
+    }
+
+    /// The command that colors the LEDs moves the motor of a base.
+    #[test]
+    fn a_base_gets_no_led_colors() {
+        let base = plug_hidraw("leds", &[0x85, REPORT_ID]);
+        assert!(find_node(&base.usb, base::PRODUCT).is_ok());
+        let outcome = set_rim_leds(&base.usb, &LedFrame([[255; 3]; LED_COUNT]));
+        assert_eq!(outcome, Err(ControlError::NoNode));
     }
 
     #[test]

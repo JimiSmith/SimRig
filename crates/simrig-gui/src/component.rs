@@ -9,7 +9,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use simrig_model::{
     CUSTOM_PREFIX, ComponentDescription, ComponentKind, CurvePoint, CustomParam, ItemClass,
-    ItemSpec, ParamType, PedalRole, Persistence, Support, Value,
+    ItemSpec, ParamType, PedalRole, Persistence, Reason, Support, Value,
 };
 
 use crate::app::App;
@@ -215,14 +215,18 @@ impl App {
         }
         rig.set_rows(model.into());
 
-        let unsaved = self.component.unsaved.iter().any(|(a, _)| *a == address);
-        rig.set_unsaved(unsaved);
-        rig.set_save_privileged(view.system_plugin);
+        let unsaved = self.component.unsaved.iter();
+        let unsaved = unsaved.filter(|(a, _)| *a == address);
+        let unsaved: Vec<&String> = unsaved.map(|(_, item)| item).collect();
+        rig.set_unsaved(!unsaved.is_empty());
+        let is_saved_by_app = has_item_restored_by_app(&view.component.description, &unsaved);
+        let is_privileged = view.system_plugin && !is_saved_by_app;
+        rig.set_save_privileged(is_privileged);
         rig.set_save_note(
-            if view.system_plugin {
+            if is_privileged {
                 "Asks for your password once, to save it in the system."
             } else {
-                "Saved in the driver: restored every time the device is plugged in."
+                describe_save(&view.component.description, &unsaved)
             }
             .into(),
         );
@@ -553,8 +557,9 @@ impl App {
             .unsaved
             .contains(&(address.to_string(), p.item.clone()));
         let persistence = match p.persistence {
-            Persistence::Persistent if unsaved => "Changed: save it to keep it",
+            p if p.can_save() && unsaved => "Changed: save it to keep it",
             Persistence::Persistent => "Kept with the app closed",
+            Persistence::RestoredByApp => "Set again by SimRig",
             Persistence::Volatile => "Until unplugged",
         };
         let mut row = SettingRow {
@@ -657,20 +662,12 @@ impl App {
     }
 
     fn persistence(&self, item: &str) -> Persistence {
-        let Some(view) = self.current.as_deref().and_then(|a| self.view(a)) else {
-            return Persistence::Volatile;
-        };
-        let d = &view.component.description;
-        match item.strip_prefix(CUSTOM_PREFIX) {
-            Some(id) => d
-                .custom_param(id)
-                .map(|p| p.persistence)
-                .unwrap_or(Persistence::Volatile),
-            None => match d.item(item).map(|i| &i.support) {
-                Some(Support::Supported(ItemSpec::Param(spec))) => spec.persistence,
-                _ => Persistence::Volatile,
-            },
-        }
+        self.current
+            .as_deref()
+            .and_then(|a| self.view(a))
+            .map_or(Persistence::Volatile, |view| {
+                item_persistence(&view.component.description, item)
+            })
     }
 
     /// Applies a value live (no privileges), and shows it at once.
@@ -687,7 +684,7 @@ impl App {
         {
             set_local(&mut view.component.description, item, value.clone());
         }
-        if self.persistence(item) == Persistence::Persistent {
+        if self.persistence(item).can_save() {
             self.component
                 .unsaved
                 .insert((address.clone(), item.to_string()));
@@ -872,6 +869,52 @@ fn round_to(v: f64) -> f64 {
     (v * 10_000.0).round() / 10_000.0
 }
 
+fn item_persistence(d: &ComponentDescription, item: &str) -> Persistence {
+    match item.strip_prefix(CUSTOM_PREFIX) {
+        Some(id) => d
+            .custom_param(id)
+            .map(|p| p.persistence)
+            .unwrap_or(Persistence::Volatile),
+        None => match d.item(item).map(|i| &i.support) {
+            Some(Support::Supported(ItemSpec::Param(spec))) => spec.persistence,
+            _ => Persistence::Volatile,
+        },
+    }
+}
+
+/// The item does nothing for now: another one must have a given value first.
+pub fn depends_on_another_item(d: &ComponentDescription, item: &str) -> bool {
+    let unsupported = match item.strip_prefix(CUSTOM_PREFIX) {
+        Some(id) => d.custom_param(id).and_then(|p| match &p.availability {
+            Support::Unsupported(u) => Some(u),
+            Support::Supported(()) => None,
+        }),
+        None => d.item(item).and_then(|i| match &i.support {
+            Support::Unsupported(u) => Some(u),
+            Support::Supported(_) => None,
+        }),
+    };
+    unsupported.is_some_and(|u| matches!(u.reason, Reason::DependsOn { .. }))
+}
+
+pub const SAVED_IN_DRIVER: &str =
+    "Saved in the driver: restored every time the device is plugged in.";
+
+fn has_item_restored_by_app(d: &ComponentDescription, items: &[impl AsRef<str>]) -> bool {
+    items
+        .iter()
+        .any(|item| item_persistence(d, item.as_ref()) == Persistence::RestoredByApp)
+}
+
+/// What a save of these items does.
+pub fn describe_save(d: &ComponentDescription, items: &[impl AsRef<str>]) -> &'static str {
+    if has_item_restored_by_app(d, items) {
+        "Saved: SimRig sets some values again when it finds the device."
+    } else {
+        SAVED_IN_DRIVER
+    }
+}
+
 /// Every parameter value, to go back to it.
 pub(crate) fn current_values(d: &ComponentDescription) -> BTreeMap<String, Value> {
     let mut values = BTreeMap::new();
@@ -1045,6 +1088,50 @@ mod tests {
             screen.opened,
             values(&[("rotation", 900.0), ("ffb_strength", 50.0)])
         );
+    }
+
+    /// A rim with a switch, saved in its driver, and a color that needs it.
+    fn rim_with_color(is_on: bool) -> ComponentDescription {
+        let switch = CustomParam::new("switch", "Switch", ParamType::Bool, Value::Bool(is_on));
+        let color = CustomParam::new("color", "Color", ParamType::Bool, Value::Bool(true));
+        let on = Value::Bool(true);
+        ComponentDescription {
+            id: "wheel".into(),
+            kind: ComponentKind::SteeringWheel,
+            name: "Wheel".into(),
+            model: None,
+            pedals: Vec::new(),
+            items: Vec::new(),
+            custom: vec![
+                switch.persistent(),
+                color
+                    .restored_by_app()
+                    .enabled_if("custom.switch", on, &Value::Bool(is_on)),
+            ],
+            controls: Vec::new(),
+            procedures: Vec::new(),
+            appearance: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_save_says_when_simrig_has_to_set_values_again() {
+        let rim = rim_with_color(true);
+        assert_eq!(describe_save(&rim, &["custom.switch"]), SAVED_IN_DRIVER);
+        let note = describe_save(&rim, &["custom.switch", "custom.color"]);
+        assert!(note.contains("SimRig sets some values again"), "{note}");
+    }
+
+    #[test]
+    fn an_item_that_another_one_turned_off_is_not_saved() {
+        assert!(!depends_on_another_item(
+            &rim_with_color(true),
+            "custom.color"
+        ));
+        let off = rim_with_color(false);
+        assert!(depends_on_another_item(&off, "custom.color"));
+        assert!(!depends_on_another_item(&off, "custom.switch"));
+        assert!(!depends_on_another_item(&off, "custom.unknown"));
     }
 
     #[test]

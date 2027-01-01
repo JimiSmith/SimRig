@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::CUSTOM_PREFIX;
 use crate::value::Value;
 
 /// Whether an item is supported. Unsupported items always carry a reason, so the UI can show
@@ -117,7 +118,11 @@ impl Reason {
             Reason::NotInDriver => "Not supported by the driver (yet).".into(),
             Reason::NeedsFirmware { min } => format!("Requires firmware {min} or later."),
             Reason::NeedsComponent { what } => format!("Requires {what}."),
-            Reason::DependsOn { item, value } => format!("Available when {item} is {value}."),
+            Reason::DependsOn { item, value } => {
+                // The item can be an id: it is shown as words.
+                let id = item.strip_prefix(CUSTOM_PREFIX).unwrap_or(item);
+                format!("Available when {} is {value}.", id.replace('_', " "))
+            }
             Reason::NeedsDriver => "Requires the driver to be installed.".into(),
             Reason::Unavailable => "Temporarily unavailable.".into(),
         }
@@ -204,6 +209,18 @@ impl CaveatReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_item_to_depend_on_is_shown_as_words() {
+        let explain = |item: &str| match Support::<()>::depends_on(item, Value::Bool(true)) {
+            Support::Unsupported(u) => u.explain(),
+            Support::Supported(()) => String::new(),
+        };
+        let expected = "Available when filter mode is on.";
+        assert_eq!(explain("custom.filter_mode"), expected);
+        assert_eq!(explain("filter_mode"), expected);
+        assert_eq!(explain("filter mode"), expected);
+    }
 
     #[test]
     fn explain_includes_detail() {

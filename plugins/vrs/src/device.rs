@@ -8,7 +8,9 @@ use std::rc::Rc;
 use simrig_plugin_kit::device::{Binding, HasHid, HidDevice};
 use simrig_plugin_sdk::prelude::*;
 
+use crate::control::DeviceState;
 use crate::device_settings::DeviceSettings;
+use crate::leds::RimLeds;
 use crate::models::{Kind, Model, VENDOR};
 use crate::settings::Place;
 
@@ -21,6 +23,8 @@ pub struct VrsDevice {
     pub model: Model,
     /// For a device whose settings SimRig can change.
     pub settings: Option<DeviceSettings>,
+    /// For a rim.
+    pub leds: Option<RimLeds>,
 }
 
 pub type Shared = Rc<RefCell<VrsDevice>>;
@@ -48,13 +52,18 @@ impl VrsDevice {
         let settings = model
             .schema
             .map(|schema| DeviceSettings::new(usb.clone(), schema));
+        let is_rim = matches!(model.kind, Kind::Rim { .. });
+        let leds = is_rim.then(|| RimLeds::new(usb.clone(), &config));
         let steering = is_base.then_some(STEERING);
         let hid = HidDevice::new(id, usb, binding, config, &key, steering);
-        Self {
+        let mut device = Self {
             hid,
             model,
             settings,
-        }
+            leds,
+        };
+        device.send_saved_led_colors();
+        device
     }
 
     /// Looks again for what was missing: the driver, the inputs, the settings.
@@ -63,6 +72,24 @@ impl VrsDevice {
         if let Some(settings) = &mut self.settings {
             settings.retry();
         }
+        self.send_saved_led_colors();
+    }
+
+    /// Only to a rim that SimRig can read: it then knows that the firmware is not too old.
+    fn send_saved_led_colors(&mut self) {
+        if let (Some(leds), Some(settings)) = (&mut self.leds, &self.settings)
+            && settings.unreadable().is_none()
+        {
+            leds.send_saved_colors();
+        }
+    }
+
+    /// The LEDs, and what the device said last, or why SimRig cannot reach it.
+    pub fn get_leds_and_state(
+        &mut self,
+    ) -> Option<(&mut RimLeds, std::result::Result<&DeviceState, Unsupported>)> {
+        let state = self.settings.as_mut()?.get_state();
+        Some((self.leds.as_mut()?, state))
     }
 
     pub fn get_settings(&mut self) -> Result<&mut DeviceSettings> {

@@ -351,7 +351,7 @@ fn param_state(c: &mut AnyComponent, item: &str) -> Result<(ParamType, Value, Pe
 
 pub(crate) fn save(c: &mut AnyComponent, item: &str, host: &mut HostLink<'_>) -> Result<()> {
     let (_, value, persistence) = param_state(c, item)?;
-    if persistence != Persistence::Persistent {
+    if !persistence.can_save() {
         return Err(Error::InvalidValue(format!(
             "'{item}' cannot be saved: it lasts until unplugged"
         )));
