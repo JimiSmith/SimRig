@@ -1341,8 +1341,8 @@ rotation and software end stop changed, damping saved and kept without power, th
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, the profile
 added and kept without power, a setting saved and kept without power, and the clutch paddles,
-shifters, rotaries, undo and presets). Not confirmed yet on a real R295: which button each alt
-button is.
+shifters, rotaries, undo and presets). Not tried yet on a real R295: the inputs that the others give
+while an alt button is held.
 
 ## 12. Decisions
 

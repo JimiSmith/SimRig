@@ -60,19 +60,19 @@ const ROTARY_MODES: Values = Values::Choice(&[
 /// right half for the second. It counts its buttons from 0, the shifters first.
 const ALT_BUTTON_1: Values = Values::Choice(&[
     (0, "off", "Off"),
-    (2, "push_1", "Push 1"),
-    (3, "push_2", "Push 2"),
-    (4, "push_3", "Push 3"),
-    (5, "push_4", "Push 4"),
-    (6, "push_5", "Push 5"),
+    (2, "push_left_1", "Push L1"),
+    (3, "push_left_2", "Push L2"),
+    (4, "push_left_3", "Push L3"),
+    (5, "push_left_4", "Push L4"),
+    (6, "push_left_5", "Push L5"),
 ]);
 const ALT_BUTTON_2: Values = Values::Choice(&[
     (0, "off", "Off"),
-    (7, "push_6", "Push 6"),
-    (8, "push_7", "Push 7"),
-    (9, "push_8", "Push 8"),
-    (10, "push_9", "Push 9"),
-    (11, "push_10", "Push 10"),
+    (7, "push_right_1", "Push R1"),
+    (8, "push_right_2", "Push R2"),
+    (9, "push_right_3", "Push R3"),
+    (10, "push_right_4", "Push R4"),
+    (11, "push_right_5", "Push R5"),
 ]);
 
 const PADDLES: &str = "Clutch paddles";

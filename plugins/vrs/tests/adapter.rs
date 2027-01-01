@@ -1009,8 +1009,8 @@ fn a_rim_and_its_settings() {
         ("custom.left_top_deadzone", Value::Float(20.0)),
         ("custom.clutch_bite_point", Value::Float(35.0)),
         ("custom.right_rotary_mode", choice("pulsed_positions")),
-        ("custom.alt_button_1", choice("push_1")),
-        ("custom.alt_button_2", choice("push_10")),
+        ("custom.alt_button_1", choice("push_left_1")),
+        ("custom.alt_button_2", choice("push_right_5")),
     ] {
         host.set(&address, item, value).unwrap();
     }
