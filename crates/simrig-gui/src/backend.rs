@@ -616,6 +616,7 @@ fn execute(host: &mut Host, command: Command, deliver: &impl Fn(Update), dirty: 
                 outcomes,
             });
             match errors.first() {
+                None if items.is_empty() => {}
                 None => deliver(Update::Done {
                     ok: true,
                     text: match host.find(&address) {
