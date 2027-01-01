@@ -55,7 +55,7 @@ const DEADZONE: Values = number(5, 49, 1, "%");
 const ROTARY_MODES: Values = Values::Choice(&[
     (0, "encoder", "Encoder"),
     (1, "positions", "12 positions"),
-    (2, "pulsed_positions", "12 positions, pulsed"),
+    (2, "pulsed_positions", "Pulsed"),
 ]);
 const ALT_BUTTON: Values = number(0, 25, 1, "");
 

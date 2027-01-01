@@ -142,10 +142,11 @@ impl Limit {
 
     /// The profile as the device keeps it.
     pub fn apply(&self, profile: &Profile) -> Profile {
-        let limited = profile
-            .get(self.field)
-            .map(|value| self.limit(profile, value));
+        let value = profile.get(self.field);
+        let limited = value.map(|value| self.limit(profile, value));
+        // A value inside the range keeps its decimals.
         limited
+            .filter(|_| limited != value)
             .and_then(|value| profile.with(self.field, value))
             .unwrap_or_else(|| profile.clone())
     }

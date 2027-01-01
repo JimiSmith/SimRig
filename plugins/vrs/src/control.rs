@@ -77,6 +77,8 @@ pub enum ControlError {
     OtherProfile,
     /// The profile to copy is not what it was when the user chose it.
     SourceChanged,
+    /// A profile has no name, like one that a change of profile added before it stopped.
+    Unnamed,
     /// The device has no room for another profile.
     Full,
     /// The device stopped after a part of a change of profile, before it wrote its memory.
@@ -104,6 +106,10 @@ impl ControlError {
             Self::SourceChanged => {
                 format!("The profiles of the {noun} are not the same any more: start again.")
             }
+            Self::Unnamed => format!(
+                "The {noun} has a profile without a name: a change that stopped can leave one. \
+                 {restart}, or give the profile a name in VRS One, and start again."
+            ),
             Self::Full => {
                 format!("The {noun} has no room for another profile: remove one in VRS One.")
             }
@@ -193,9 +199,9 @@ pub struct DeviceState {
 pub struct Control {
     link: Box<dyn Link>,
     schema: &'static Schema,
-    /// Whether the device with this header has a SimRig profile. To find out takes a question per
-    /// profile.
-    last_search: Option<(Header, bool)>,
+    /// The SimRig profile of the device with this header, if it has one. To find out takes a
+    /// question per profile.
+    last_search: Option<(Header, Option<ProfileNumber>)>,
 }
 
 impl Control {
@@ -232,15 +238,14 @@ impl Control {
             SimrigProfile::Active
         } else {
             let last_search = self.last_search.take().filter(|(h, _)| *h == header);
-            let is_found = match last_search {
-                Some((_, is_found)) => is_found,
-                None => session.find_simrig_profile(&header)?.is_some(),
+            let found = match last_search {
+                Some((_, number)) => number,
+                None => session.find_simrig_profile(&header)?.map(|p| p.number()),
             };
-            self.last_search = Some((header, is_found));
-            if is_found {
-                SimrigProfile::Inactive
-            } else {
-                SimrigProfile::Missing
+            self.last_search = Some((header, found));
+            match found {
+                Some(_) => SimrigProfile::Inactive,
+                None => SimrigProfile::Missing,
             }
         };
         Ok(DeviceState {
@@ -262,8 +267,16 @@ impl Control {
     pub fn activate_simrig_profile(&mut self) -> std::result::Result<(), ActivationError> {
         let mut session = Session::start(self.link.as_mut())?;
         let header = session.get_header()?;
-        let found = session.find_simrig_profile(&header)?;
-        self.last_search = Some((header.clone(), found.is_some()));
+        let last_search = self.last_search.as_ref().filter(|(h, _)| *h == header);
+        let number = last_search.and_then(|(_, number)| *number);
+        let known = number
+            .map(|number| session.get_profile(number))
+            .transpose()?;
+        let found = match known.filter(Profile::is_simrig_profile) {
+            Some(profile) => Some(profile),
+            None => session.find_simrig_profile(&header)?,
+        };
+        self.last_search = Some((header.clone(), found.as_ref().map(Profile::number)));
         let Some(profile) = found else {
             return Ok(());
         };
@@ -597,7 +610,10 @@ fn find_node(usb: &Path, product: u16) -> Result<PathBuf> {
         let Some(node) = list(&hid.join("hidraw")).into_iter().next() else {
             continue;
         };
-        let descriptor = fs::read(hid.join("report_descriptor")).unwrap_or_default();
+        // It can go away meanwhile, and then it does not tell what the device can do.
+        let Ok(descriptor) = fs::read(hid.join("report_descriptor")) else {
+            continue;
+        };
         // The item "Report ID (0x66)".
         if descriptor.windows(2).any(|item| item == [0x85, REPORT_ID]) {
             return Ok(Path::new("/dev").join(node.file_name().unwrap_or_default()));
@@ -1226,6 +1242,37 @@ mod tests {
         for line in [&mine, &own] {
             assert!(base.has_line(line), "{line}: {}", base.text());
         }
+    }
+
+    /// The same for a profile of SimRig that another program changed.
+    #[test]
+    fn a_chosen_profile_has_its_end_stop_inside_the_rotation() {
+        let settings = |end_stop| format!("0a 18 9c 04 b0 01 {end_stop}");
+        let own = profile_line(5, SIMRIG_PROFILE, &settings("84 07"));
+        let base = Base::new("narrow-own", &[VERSIONS, HEADER, &own, &last_line()]);
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
+        control.activate_simrig_profile().unwrap();
+        let own = profile_line(5, SIMRIG_PROFILE, &settings("9c 04"));
+        for line in ["header 08 07 10 05 18 64", &own] {
+            assert!(base.has_line(line), "{line}: {}", base.text());
+        }
+    }
+
+    /// A device can have 100 profiles, and the app waits for the start.
+    #[test]
+    fn the_profiles_are_searched_once() {
+        let own = profile_line(1, SIMRIG_PROFILE, "0a");
+        let base = Base::new("search", &[VERSIONS, HEADER, &own, &last_line()]);
+        let (mut control, commands) = record(&base, 0);
+        let state = control.get_state().unwrap();
+        assert_eq!(state.simrig_profile, SimrigProfile::Inactive);
+        commands.borrow_mut().clear();
+        control.activate_simrig_profile().unwrap();
+        // SimRig's, the last one, and SimRig's again after the change.
+        let reads = commands.borrow();
+        let reads = reads.iter().filter(|c| **c == Command::ReadProfile as u8);
+        assert_eq!(reads.count(), 3);
+        assert!(base.has_line("header 08 07 10 01 18 64"));
     }
 
     /// The commands that change something.

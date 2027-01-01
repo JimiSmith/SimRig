@@ -182,6 +182,13 @@ fn plug_base_with_profile(
         ("profile-4", &profile(4, profile_name, values)),
         ("profile-6", &profile(6, "Last", &[(3, 900), (8, 20)])),
     ]);
+    for number in [0, 1, 2, 3, 5] {
+        let name = format!("Profile {number}");
+        base.set_line(
+            &format!("profile-{number}"),
+            &profile(number, &name, &[(8, 0)]),
+        );
+    }
     base
 }
 
@@ -444,6 +451,14 @@ fn the_software_end_stop_follows_the_rotation_and_comes_back() {
     assert_eq!(set("rotation", 540.0), (540, 540));
     assert_eq!(set(end_stop, 360.0), (540, 360));
     assert_eq!(set("rotation", 1080.0), (1080, 360));
+
+    // Another program sets one: then that one is meant.
+    assert_eq!(set(end_stop, 900.0), (1080, 900));
+    assert_eq!(set("rotation", 540.0), (540, 540));
+    let other = base.profile("profile-4").unwrap();
+    let other = other.with(SOFT_END_STOP_DEGREES, 300).unwrap();
+    base.set_line("profile-4", other.message());
+    assert_eq!(set("rotation", 1080.0), (1080, 300));
 
     // What is shown is what the base has.
     assert_eq!(set(end_stop, 2000.0), (1080, 1080));
@@ -1039,6 +1054,56 @@ fn the_attack_point_follows_the_hysteresis_and_comes_back() {
     assert_eq!(set(hysteresis, 40.0), (50, 40));
 }
 
+/// The rim moved the attack point to half of an odd hysteresis: 5.5.
+#[test]
+fn an_attack_point_with_decimals() {
+    let rim = plug_rim_with_settings("rim-decimals");
+    let own = rim.profile("profile-1").unwrap();
+    let own = own.with(rim::SHIFTERS_HYSTERESIS, 11).unwrap();
+    let replace = |message: &[u8], from: f32, to: f32| {
+        let from = from.to_le_bytes();
+        let at = message.windows(4).position(|bytes| bytes == from).unwrap();
+        [&message[..at], &to.to_le_bytes(), &message[at + 4..]].concat()
+    };
+    let own = replace(own.message(), 30.0, 5.5);
+    rim.set_line("profile-1", &own);
+    let (mut host, address) = rim.start();
+
+    // Another setting leaves it as it is.
+    host.set(&address, "led_brightness", Value::Float(11.0))
+        .unwrap();
+    let own = Profile::parse(own).unwrap();
+    let own = own.with(rim::LED_BRIGHTNESS, 11).unwrap();
+    assert_eq!(rim.profile("profile-1").as_ref(), Some(&own));
+
+    // The rim would not take 5.5 with 12: SimRig sends the whole number that fits.
+    let hysteresis = "custom.shifter_hysteresis";
+    host.set(&address, hysteresis, Value::Float(12.0)).unwrap();
+    let own = own.with(rim::SHIFTERS_HYSTERESIS, 12).unwrap();
+    let own = replace(own.message(), 5.5, 6.0);
+    assert_eq!(rim.profile("profile-1").unwrap().message(), own);
+}
+
+/// A change of profile that stopped, on a rim that kept its power, leaves a profile without a name
+/// and with default values. SimRig neither offers it nor writes it to the memory of the rim.
+#[test]
+fn a_profile_without_a_name_is_not_copied() {
+    for (name, header) in [
+        ("rim-unnamed", &[8, 2, 0x18, 100, 0x20, 1][..]),
+        ("rim-unnamed-active", &[8, 2, 0x10, 1, 0x18, 100, 0x20, 1]),
+    ] {
+        let rim = plug_rim(name, 9);
+        rim.set_line("header", header);
+        let before = fs::read_to_string(rim.file()).unwrap();
+        let (mut host, address) = rim.start();
+        let target = Target::Component(address);
+        let error = host.start_procedure(&target, "set-up-profile").unwrap_err();
+        assert!(error.to_string().contains("without a name"), "{error}");
+        assert!(error.to_string().contains("Disconnect it"), "{error}");
+        assert_eq!(fs::read_to_string(rim.file()).unwrap(), before);
+    }
+}
+
 /// VRS One reads no settings from an older firmware: neither does SimRig, and it writes nothing.
 #[test]
 fn a_rim_with_an_older_firmware_has_no_settings() {
@@ -1057,6 +1122,15 @@ fn a_rim_with_an_older_firmware_has_no_settings() {
         Some(&Value::Floats(vec![1.0]))
     );
     assert_eq!(fs::read_to_string(rim.file()).unwrap(), before);
+
+    // SimRig does not ask again: VRS One can be updating it. A new firmware starts the rim again.
+    rim.set_line("versions", &[0x0a, 2, 8, 3, 0x12, 4, 8, 1, 0x10, 9]);
+    thread::sleep(Duration::from_millis(2100));
+    let why = reason(&mut host, &address, "led_brightness");
+    assert!(why.contains("firmware of the rim is too old"), "{why}");
+    drop(host);
+    let (mut host, address) = rim.start();
+    assert!(reason(&mut host, &address, "led_brightness").is_empty());
 }
 
 /// VRS pedals on their own USB: a pedal set, set up by pressing each pedal.

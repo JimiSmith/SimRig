@@ -25,11 +25,10 @@ card: { label: "Wheel base", art: [base.svg], driver: "hid-universal-pidff, in L
 
 ## Driver
 
-Force feedback comes from
-[hid-universal-pidff](https://github.com/JacKeTUs/universal-pidff), part of Linux since 6.15.
-On older kernels SimRig builds it with DKMS. The pedals and the R295 work with the kernel's own
-driver. SimRig adds the access rules that games need to find the base and the pedals, and that SimRig needs
-for the settings.
+Force feedback comes from [hid-universal-pidff](https://github.com/JacKeTUs/universal-pidff), part
+of Linux since 6.15. On older kernels SimRig builds it with DKMS. The pedals and the R295 work with
+the kernel's own driver. SimRig adds the access rules that games need to find the base and the
+pedals, and that SimRig needs for the settings.
 
 ## What you can set
 

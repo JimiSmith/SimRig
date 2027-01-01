@@ -309,7 +309,8 @@ impl Profile {
         contents.find(|c| matches!(c, Content::Number(..) | Content::Decimal(..)))
     }
 
-    /// The value of a setting, without its decimals, or `None` when the firmware does not have it.
+    /// The value of a setting, rounded to a whole number, or `None` when the firmware does not have
+    /// it.
     pub fn get(&self, field: Field) -> Option<u32> {
         match self.find_setting(field)? {
             Content::Number(value, _) => Some(value),
@@ -318,12 +319,8 @@ impl Profile {
         }
     }
 
-    /// The same profile with one setting changed, or `None` when the firmware does not have it. The
-    /// decimals of a setting that has the value already stay.
+    /// The same profile with one setting changed, or `None` when the firmware does not have it.
     pub fn with(&self, field: Field, value: u32) -> Option<Self> {
-        if self.get(field)? == value {
-            return Some(self.clone());
-        }
         let (at, bytes) = match self.find_setting(field)? {
             Content::Number(_, at) => (at, number_bytes(value)),
             Content::Decimal(_, at) => (at, (value as f32).to_le_bytes().to_vec()),
@@ -435,9 +432,22 @@ mod tests {
         assert!(p.message().ends_with(&33f32.to_le_bytes()));
         assert_eq!(p.get(DAMPING), Some(10));
 
-        let message = [&MESSAGE[..MESSAGE.len() - 4], &33.4f32.to_le_bytes()].concat();
-        let p = Profile::parse(message.clone()).unwrap();
-        assert_eq!(p.with(DECIMAL, 33).unwrap().message(), message);
+        // It is shown rounded, and a change leaves no decimals.
+        let message = [&MESSAGE[..MESSAGE.len() - 4], &33.6f32.to_le_bytes()].concat();
+        let p = Profile::parse(message).unwrap();
+        assert_eq!(p.get(DECIMAL), Some(34));
+        let p = p.with(DECIMAL, 34).unwrap();
+        assert!(p.message().ends_with(&34f32.to_le_bytes()));
+    }
+
+    /// Protocol Buffers says that the last one counts.
+    #[test]
+    fn a_setting_that_is_there_twice() {
+        let message = [MESSAGE, &[0x40, 20]].concat();
+        let p = Profile::parse(message).unwrap();
+        assert_eq!(p.get(DAMPING), Some(20));
+        let expected = [MESSAGE, &[0x40, 21]].concat();
+        assert_eq!(p.with(DAMPING, 21).unwrap().message(), expected);
     }
 
     #[test]

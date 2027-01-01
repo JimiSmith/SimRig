@@ -119,9 +119,11 @@ impl DeviceSettings {
         self.asked_at = Instant::now();
     }
 
-    /// What the device says, asked again when the last answer is old. It can use any profile.
+    /// What the device says, asked again when the last answer is old. It can use any profile. A
+    /// device with an old firmware is not asked again: VRS One can be updating it, and then the
+    /// device starts again.
     pub fn get_state(&mut self) -> std::result::Result<&DeviceState, Unsupported> {
-        if self.asked_at.elapsed() > MAX_AGE {
+        if self.asked_at.elapsed() > MAX_AGE && !self.is_firmware_too_old() {
             self.refresh();
         }
         self.state.as_ref().map_err(|e| explain(self.schema, e))
@@ -171,6 +173,10 @@ impl DeviceSettings {
 
     pub fn list_profiles(&mut self) -> Result<Vec<Profile>> {
         let profiles = self.get_control()?.list_profiles();
+        let profiles = profiles.and_then(|profiles| {
+            let is_named = profiles.iter().all(|profile| !profile.name().is_empty());
+            is_named.then_some(profiles).ok_or(ControlError::Unnamed)
+        });
         profiles.map_err(|e| to_error(self.schema, &e))
     }
 
@@ -311,6 +317,9 @@ fn change_setting(
     value: u32,
 ) -> Option<(Profile, Option<u32>)> {
     let changed = profile.with(field, value)?;
+    if ![limit.field, limit.by].contains(&field) {
+        return Some((changed, meant));
+    }
     let current = profile.get(limit.field);
     // A value that another program set is not what was meant.
     let meant = meant.filter(|meant| current == Some(limit.limit(profile, *meant)));
@@ -342,6 +351,7 @@ fn explain(schema: &Schema, error: &ControlError) -> Unsupported {
         | ControlError::Refused(_)
         | ControlError::OtherProfile
         | ControlError::SourceChanged
+        | ControlError::Unnamed
         | ControlError::Full
         | ControlError::HalfChanged
         | ControlError::Io(_) => Reason::Unavailable,
