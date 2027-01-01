@@ -37,7 +37,11 @@ pub enum Field {
 }
 
 /// The profile that SimRig makes in the base and changes. Those the user made are only read.
-pub const SIMRIG_PROFILE: &str = "__SimRig__Generated";
+pub const SIMRIG_PROFILE: &str = "__SimRig__Gen";
+
+/// The longest name that a base keeps. It cuts a longer one, which is then not the one sent.
+pub const MAX_NAME_BYTES: usize = 15;
+const _: () = assert!(SIMRIG_PROFILE.len() <= MAX_NAME_BYTES);
 
 const PROFILE_HEADER: u32 = 1;
 const PROFILE_NUMBER: u32 = 1;
@@ -305,10 +309,14 @@ impl Profile {
 
     /// The same settings as the profile of SimRig, with this number.
     pub fn to_simrig_profile(&self, number: ProfileNumber) -> Option<Self> {
+        self.with_header(number, SIMRIG_PROFILE.as_bytes())
+    }
+
+    /// The same settings with another number and name.
+    pub(crate) fn with_header(&self, number: ProfileNumber, name: &[u8]) -> Option<Self> {
         let field = number_field(PROFILE_NUMBER, number.0);
         let header = replace_field(self.header(), PROFILE_NUMBER, &field)?;
-        let name = bytes_field(PROFILE_NAME, SIMRIG_PROFILE.as_bytes());
-        let header = replace_field(&header, PROFILE_NAME, &name)?;
+        let header = replace_field(&header, PROFILE_NAME, &bytes_field(PROFILE_NAME, name))?;
         let header = bytes_field(PROFILE_HEADER, &header);
         Self::parse(replace_field(&self.message, PROFILE_HEADER, &header)?)
     }
@@ -508,8 +516,8 @@ mod tests {
         let first = Profile::parse(message).unwrap();
         let first = first.to_simrig_profile(ProfileNumber(0)).unwrap();
         assert_eq!(first.number(), ProfileNumber(0));
-        assert_eq!(first.message()[..3], [0x0a, 23, 0x12]);
-        assert!(first.message()[..25].ends_with(&[b'd', 0x18, 9]));
+        assert_eq!(first.message()[..3], [0x0a, 17, 0x12]);
+        assert!(first.message()[..19].ends_with(&[b'n', 0x18, 9]));
         assert!(first.message().ends_with(settings));
     }
 

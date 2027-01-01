@@ -48,7 +48,7 @@ keeps it, for other computers too.
 
 ## Limits
 
-- SimRig changes only a profile of its own, `__SimRig__Generated`: the profiles made in VRS One stay
+- SimRig changes only a profile of its own, `__SimRig__Gen`: the profiles made in VRS One stay
   as they are. The other profiles are managed in VRS One.
 - The torque limit is shown, not changed. The center, the calibration, the firmware and the factory
   reset stay in VRS One.

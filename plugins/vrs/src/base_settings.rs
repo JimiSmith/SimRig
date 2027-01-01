@@ -299,7 +299,7 @@ fn explain(error: &ControlError) -> Unsupported {
         ControlError::NoNode
         | ControlError::Held
         | ControlError::NoAnswer(_)
-        | ControlError::Refused
+        | ControlError::Refused(_)
         | ControlError::OtherProfile
         | ControlError::SourceChanged
         | ControlError::Full

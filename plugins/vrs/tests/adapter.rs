@@ -209,7 +209,7 @@ fn a_base_and_its_settings() {
     );
     assert_eq!(
         inputs.get("status"),
-        Some(&Value::Text("ok, profile \"__SimRig__Generated\"".into()))
+        Some(&Value::Text("ok, profile \"__SimRig__Gen\"".into()))
     );
 
     let rotation = host.param(&address, "rotation").unwrap();

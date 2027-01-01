@@ -1275,12 +1275,12 @@ a change at once and forgets it without power; saving writes the profile to its 
 settings saved one right after the other, and sends the last profile after it, unchanged, because
 the base writes its memory when it gets that one.
 
-**SimRig changes only a profile of its own** in the base, `__SimRig__Generated`: those made in VRS
-One are read and copied, never changed (a save only sends the last one again, as it is). A guided
-procedure adds it, after the others, as a copy of one that the user picks; until then the settings
-are disabled with that reason. The same procedure copies another profile to it later. SimRig finds
-it by its name, since a number changes when a profile before it is removed. So setups are switched
-with SimRig's presets.
+**SimRig changes only a profile of its own** in the base, `__SimRig__Gen`: those made in VRS One are
+read and copied, never changed (a save only sends the last one again, as it is). A guided procedure
+adds it, after the others, as a copy of one that the user picks; until then the settings are
+disabled with that reason. The same procedure copies another profile to it later. SimRig finds it by
+its name, since a number changes when a profile before it is removed. So setups are switched with
+SimRig's presets.
 
 SimRig makes the base use its profile, and keep that choice, once each time the base is found. When
 another program chooses another profile after that, the settings are disabled with that reason until
