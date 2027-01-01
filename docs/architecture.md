@@ -1339,8 +1339,8 @@ Confirmed on real hardware: a DirectForce Pro base (force feedback test, setting
 rotation and software end stop changed, damping saved and kept without power, the profile of SimRig
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, settings
-read, and the brightness, shifters and dead zones changed without saving). Not tried yet on a real
-R295: adding the profile, saving, and the other settings.
+read, the profile added and kept without power, and the brightness, shifters and dead zones changed
+without saving). Not tried yet on a real R295: saving a changed setting, and the other settings.
 
 ## 12. Decisions
 

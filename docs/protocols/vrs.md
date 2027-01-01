@@ -207,8 +207,12 @@ The rim keeps the attack point half the hysteresis away from 0 and from 100: wit
 The schema also has the clutch and shifter calibration, counters of how much each control was used,
 and `Commands` that light the LEDs (`0x0f`, from the app). SimRig has tried none of them.
 
-Not tried yet on a rim: `0x03`, `0x05` and another profile. Not known: what `configByte` means, and
-which button each number of an alt key is.
+Adding a profile works as on the base. Confirmed with a rim that had one profile: `0x03` with 2
+profiles and number 1 active, `0x06` with the new profile, then one `0x05` with it. After the rim
+was unplugged and plugged in again, both profiles and the header were as sent, and the first one had
+not changed.
+
+Not known: what `configByte` means, and which button each number of an alt key is.
 
 ## The pedals
 
