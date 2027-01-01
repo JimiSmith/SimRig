@@ -56,4 +56,4 @@ keeps it, for other computers too.
 - While VRS One changes a device, SimRig refuses changes to it and says why.
 - The pedals are set up by pressing each one, and again when they are plugged into their controller
   differently.
-- The colors of the R295's LEDs are not supported yet.
+- The R295's LEDs are not supported yet, neither their colors nor their brightness.
