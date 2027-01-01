@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { Rig, Api, SettingRow, RowKind } from "api.slint";
 import { Device, LiveDevice, SteerTrack, PedalBar } from "devices.slint";
-import { Button, ButtonKind, Chip, ChipTone, QuickChip, Slider, Segmented, Toggle, Field, Eyebrow, Title, Heading, Body, Small, LiveValue, Hairline, BackRow, Notice } from "widgets.slint";
+import { Button, ButtonKind, Chip, ChipTone, QuickChip, Picker, Slider, Segmented, Toggle, Field, Eyebrow, Title, Heading, Body, Small, LiveValue, Hairline, BackRow, Notice } from "widgets.slint";
 import { InputsPanel } from "inputs.slint";
 import { FindingsBlock, IgnoredLine } from "findings.slint";
 
@@ -301,9 +301,20 @@ component SettingLine {
                         }
                     }
 
-                    if root.setting.kind == RowKind.segmented || root.setting.kind == RowKind.choice: HorizontalLayout {
+                    if root.setting.kind == RowKind.segmented: HorizontalLayout {
                         alignment: start;
                         Segmented {
+                            options: root.setting.options;
+                            selected: root.setting.selected;
+                            enabled: root.setting.enabled;
+                            label: root.setting.label;
+                            picked(i) => { Api.set-choice(root.setting.item, i); }
+                        }
+                    }
+
+                    if root.setting.kind == RowKind.choice: HorizontalLayout {
+                        alignment: start;
+                        Picker {
                             options: root.setting.options;
                             selected: root.setting.selected;
                             enabled: root.setting.enabled;
