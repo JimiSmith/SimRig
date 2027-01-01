@@ -692,8 +692,8 @@ impl FakeBase {
         const APPLY_PROFILE: u8 = Command::ApplyProfile as u8;
         const SAVE_PROFILE: u8 = Command::SaveProfile as u8;
         let mut is_answered = true;
-        // Like the real one, it cuts long names, and never has a software end stop wider than the
-        // rotation.
+        // Like the real one, it never has a software end stop wider than the rotation. It cuts long
+        // names: what the real one does with them is not known.
         match request.command {
             READ_VERSIONS => return Ok(Some(get("versions").unwrap_or_default())),
             READ_HEADER => return Ok(Some(get("header").unwrap_or_default())),

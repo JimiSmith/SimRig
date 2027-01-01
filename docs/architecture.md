@@ -1327,8 +1327,9 @@ Tested end to end on a fake base that checks every message and answers it like t
 Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
 rotation and software end stop changed, damping saved and kept without power, another profile chosen
 without saving), its pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons
-and clutch). Not tried yet on a real base: adding the profile, keeping the choice of it without
-power, and taking back a failed choice.
+and clutch). Not confirmed yet on a real base: adding the profile (tried once, with a name longer
+than VRS One allows, and not taken), keeping the choice of it without power, and taking back a
+failed choice.
 
 ## 12. Decisions
 
