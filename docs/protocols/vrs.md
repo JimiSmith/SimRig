@@ -195,7 +195,8 @@ named "Default". A number past the last profile answers as on the base. The sche
 | 13 | `shiftersHysteresis` | 10 to 40, float | custom |
 | 14 | `ledBrightness` | 0 to 100; the LEDs ignore it, and the app hides it | none |
 | 15 | `configByte` | not known; the app hides it | none |
-| 17, 18 | `AltKey1`, `AltKey2` | 0 to 25 | custom; 0 is off |
+| 17 | `AltKey1` | 0 for off, 2 to 6 | custom |
+| 18 | `AltKey2` | 0 for off, 7 to 11 | custom |
 
 What they do is in the manual of the rim, but for the alt keys: the app says that a button held
 changes what the others give, for up to 128 inputs. The app rounds the three floats to whole
@@ -217,7 +218,12 @@ profiles and number 1 active, `0x06` with the new profile, then one `0x05` with 
 was unplugged and plugged in again, both profiles and the header were as sent, and the first one had
 not changed.
 
-Not known: what `configByte` means, and which button each number of an alt key is.
+The schema gives 0 to 25 for both alt keys, but the rim keeps 0 when it gets another number than
+those in the table (each one tried). They fit its buttons counted from 0, the two shifters first:
+push buttons 1 to 5 for the first key, and 6 to 10 for the second. That is not yet confirmed by
+pressing them.
+
+Not known: what `configByte` means.
 
 ## The pedals
 

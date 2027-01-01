@@ -3,7 +3,7 @@ title: VRS DirectForce Pro and R295 on Linux
 nav: VRS
 order: 7
 status: partial
-tested: a DirectForce Pro base (force feedback test), its pedals (brake and throttle) and an R295 steering wheel (buttons and clutch)
+tested: a DirectForce Pro base (force feedback test), its pedals (brake and throttle) and an R295 steering wheel (buttons, clutch and its settings)
 summary: DirectForce Pro wheel base and R295 steering wheel with their settings, and the pedals
 description: >-
   Use a VRS DirectForce Pro wheel base, its pedals and the R295 steering wheel on Linux: force
