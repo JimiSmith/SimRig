@@ -1,8 +1,8 @@
 //! What the rims' buttons are.
 
-/// The R295's, by HID button number, from the "Buttons mapping" drawing of its manual (v2.1).
-/// Each rotary has a mode, set in VRS One: a button per position, or two for the direction (its 7th
-/// and 8th). Short, to fit the button tiles: L, C and R are sides.
+/// The R295's, by HID button number, from the "Buttons mapping" drawing of its manual (v2.1). Each
+/// rotary has a mode: a button per position, or two for the direction (its 7th and 8th). Short, to
+/// fit the button tiles: L, C and R are sides.
 pub const R295: &[(u16, &str)] = &[
     (1, "Left shifter"),
     (2, "Right shifter"),

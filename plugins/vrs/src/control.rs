@@ -1,8 +1,7 @@
-//! The settings of a VRS base, over its HID feature report, and the fake base of tests.
+//! The settings of a VRS device, over its HID feature report, and the fake device of tests.
 
 use std::collections::BTreeMap;
 use std::ffi::CString;
-use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{self, ErrorKind};
@@ -15,18 +14,19 @@ use std::time::{Duration, Instant};
 
 use hidapi::HidApi;
 
-use crate::models::{BASE, VENDOR};
-use crate::profile::{Field, Header, MAX_NAME_BYTES, Profile, ProfileNumber, Versions};
+use crate::models::VENDOR;
+use crate::profile::{Header, MAX_NAME_BYTES, Profile, ProfileNumber, Versions};
 use crate::protocol::{
     Command, MAX_PAYLOAD_BYTES, Message, NO_SESSION, REPORT_ID, REPORT_SIZE, Report,
 };
+use crate::settings::Schema;
 
-/// The fake base of tests: a file in a USB device directory outside `/sys`. Each line is a name and
-/// a message in hex, such as `header` or `profile-4`, with `saved-` in front for what its memory
-/// has. `saves` counts the writes to it. A line can also be a [`fault`].
-pub const FAKE_BASE: &str = "simrig-fake-vrs";
+/// The fake device of tests: a file in a USB device directory outside `/sys`. Each line is a name
+/// and a message in hex, such as `header` or `profile-4`, with `saved-` in front for what its
+/// memory has. `saves` counts the writes to it. A line can also be a [`fault`].
+pub const FAKE_DEVICE: &str = "simrig-fake-vrs";
 
-/// What a fake base can do wrong.
+/// What a fake device can do wrong.
 pub mod fault {
     /// Another program holds it.
     pub const HELD: &str = "held";
@@ -48,90 +48,90 @@ pub mod fault {
     pub const STOPPED: &str = "stopped";
 }
 
-/// How long the base takes to have an answer, usually, and how long SimRig waits for it. A write to
-/// the memory of the base can take longer.
+/// How long the device takes to have an answer, usually, and how long SimRig waits for it. A write
+/// to the memory of the device can take longer.
 const ANSWER_DELAY: Duration = Duration::from_millis(5);
 const ANSWER_TIME: Duration = Duration::from_millis(200);
 const SAVE_ANSWER_TIME: Duration = Duration::from_secs(3);
 const UNLOCK_ATTEMPTS: usize = 3;
-/// After this time the base is gone: more attempts would only keep the app waiting.
+/// After this time the device is gone: more attempts would only keep the app waiting.
 const UNLOCK_TIME: Duration = Duration::from_secs(1);
-/// VRS One holds the base for one operation at a time.
+/// VRS One holds the device for one operation at a time.
 const HELD_DELAY: Duration = Duration::from_millis(30);
 const HELD_ATTEMPTS: usize = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlError {
-    /// The base has no node that takes its settings.
+    /// The device has no node that takes its settings.
     NoNode,
-    /// The firmware does not have the settings report.
-    NoSettingsReport,
+    /// The firmware has no settings that SimRig can read.
+    FirmwareTooOld,
     Denied(PathBuf),
-    /// Another program holds the base.
+    /// Another program holds the device.
     Held,
     /// The answer is missing or makes no sense.
     NoAnswer(Command),
-    /// The base has something else than it got.
+    /// The device has something else than it got.
     Refused(Command),
-    /// The base uses a profile that is not SimRig's.
+    /// The device uses a profile that is not SimRig's.
     OtherProfile,
     /// The profile to copy is not what it was when the user chose it.
     SourceChanged,
-    /// The base has no room for another profile.
+    /// The device has no room for another profile.
     Full,
-    /// The base stopped after a part of a change of profile, before it wrote its memory.
+    /// The device stopped after a part of a change of profile, before it wrote its memory.
     HalfChanged,
     NotInFirmware,
     Io(String),
 }
 
-impl fmt::Display for ControlError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ControlError {
+    /// What the user reads about a device with this schema.
+    pub fn describe(&self, schema: &Schema) -> String {
+        let Schema { noun, restart, .. } = schema;
         match self {
-            Self::NoNode => f.write_str("The base has no settings interface: plug it in again."),
-            Self::NoSettingsReport => f.write_str(
-                "The firmware of the base is too old for its settings: update it with VRS One.",
+            Self::NoNode => format!("The {noun} has no settings interface: plug it in again."),
+            Self::FirmwareTooOld => format!(
+                "The firmware of the {noun} is too old for its settings: update it with VRS One."
             ),
-            Self::Denied(path) => write!(f, "No permission to open {}.", path.display()),
-            Self::Held => f.write_str("Another program is changing the base, such as VRS One."),
-            Self::NoAnswer(command) => write!(f, "The base did not answer ({command:?})."),
-            Self::Refused(command) => write!(f, "The base did not take the value ({command:?})."),
+            Self::Denied(path) => format!("No permission to open {}.", path.display()),
+            Self::Held => format!("Another program is changing the {noun}, such as VRS One."),
+            Self::NoAnswer(command) => format!("The {noun} did not answer ({command:?})."),
+            Self::Refused(command) => format!("The {noun} did not take the value ({command:?})."),
             Self::OtherProfile => {
-                f.write_str("The base uses another profile now, and SimRig only changes its own.")
+                format!("The {noun} uses another profile now, and SimRig only changes its own.")
             }
             Self::SourceChanged => {
-                f.write_str("The profiles of the base are not the same any more: start again.")
+                format!("The profiles of the {noun} are not the same any more: start again.")
             }
             Self::Full => {
-                f.write_str("The base has no room for another profile: remove one in VRS One.")
+                format!("The {noun} has no room for another profile: remove one in VRS One.")
             }
-            Self::HalfChanged => f.write_str(
-                "The base stopped in the middle of a change of profile. Switch it off and on: its \
-                 memory still has its profiles as they were.",
+            Self::HalfChanged => format!(
+                "The {noun} stopped in the middle of a change of profile. {restart}: its memory \
+                 still has its profiles as they were."
             ),
             Self::NotInFirmware => {
-                f.write_str("The firmware of the base does not have this setting.")
+                format!("The firmware of the {noun} does not have this setting.")
             }
-            Self::Io(why) => write!(f, "The base cannot be reached: {why}."),
+            Self::Io(why) => format!("The {noun} cannot be reached: {why}."),
         }
     }
 }
 
-impl std::error::Error for ControlError {}
-
 type Result<T> = std::result::Result<T, ControlError>;
 
-/// Why the base does not use and keep the profile of SimRig. Only [`Self::NotTried`] can be tried
-/// again by itself: the memory of the base wears.
+/// Why the device does not use and keep the profile of SimRig. Only [`Self::NotTried`] can be tried
+/// again by itself: the memory of the device wears.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActivationError {
     /// Nothing was written.
     NotTried(ControlError),
-    /// The base has the profile active that it had before.
+    /// The device has the profile active that it had before.
     Undone(ControlError),
-    /// Nobody knows which profile the base has active. Its memory was not written.
+    /// Nobody knows which profile the device has active. Its memory was not written.
     Unfinished(ControlError),
-    /// The base uses the profile, and can forget it without power.
+    /// The device uses the profile, and can forget it without power.
     NotSaved(ControlError),
 }
 
@@ -141,32 +141,34 @@ impl From<ControlError> for ActivationError {
     }
 }
 
-impl fmt::Display for ActivationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ActivationError {
+    /// What the user reads about a device with this schema.
+    pub fn describe(&self, schema: &Schema) -> String {
+        let noun = schema.noun;
         match self {
-            Self::NotTried(e) => e.fmt(f),
-            Self::Undone(e) => {
-                write!(
-                    f,
-                    "The base did not confirm the SimRig profile, and has the one active that it \
-                     had before. It can use other settings until it is switched off and on. {e}"
-                )
-            }
-            Self::Unfinished(e) => write!(f, "{} {e}", ControlError::HalfChanged),
-            Self::NotSaved(e) => write!(
-                f,
-                "The base uses the SimRig profile, but can forget it when it is switched off. {e}"
+            Self::NotTried(e) => e.describe(schema),
+            Self::Undone(e) => format!(
+                "The {noun} did not confirm the SimRig profile, and has the one active that it had \
+                 before. It can use other settings until its power is off. {}",
+                e.describe(schema)
+            ),
+            Self::Unfinished(e) => format!(
+                "{} {}",
+                ControlError::HalfChanged.describe(schema),
+                e.describe(schema)
+            ),
+            Self::NotSaved(e) => format!(
+                "The {noun} uses the SimRig profile, but can forget it without power. {}",
+                e.describe(schema)
             ),
         }
     }
 }
 
-impl std::error::Error for ActivationError {}
-
-/// Carries the reports to and from a base.
+/// Carries the reports to and from a device.
 trait Link {
     fn send(&mut self, report: &Report) -> io::Result<()>;
-    /// The answer to the last report sent. The base gives it once.
+    /// The answer to the last report sent. The device gives it once.
     fn receive(&mut self) -> io::Result<Report>;
 }
 
@@ -174,51 +176,56 @@ trait Link {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimrigProfile {
     Active,
-    /// The base has it and uses another one.
+    /// The device has it and uses another one.
     Inactive,
     Missing,
 }
 
-/// What the base says about itself.
+/// What the device says about itself.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BaseState {
+pub struct DeviceState {
     pub versions: Versions,
-    /// The active profile, as the base uses it now, saved or not.
+    /// The active profile, as the device uses it now, saved or not.
     pub profile: Profile,
     pub simrig_profile: SimrigProfile,
 }
 
 pub struct Control {
     link: Box<dyn Link>,
-    /// Whether the base with this header has a SimRig profile. To find out takes a question per
+    schema: &'static Schema,
+    /// Whether the device with this header has a SimRig profile. To find out takes a question per
     /// profile.
     last_search: Option<(Header, bool)>,
 }
 
 impl Control {
-    /// Opens the settings of a USB device. A base without the settings report gets nothing.
-    pub fn open(usb: &Path) -> Result<Self> {
-        let fake = usb.join(FAKE_BASE);
+    /// Opens the settings of a USB device. One without the settings report gets nothing.
+    pub fn open(usb: &Path, schema: &'static Schema) -> Result<Self> {
+        let fake = usb.join(FAKE_DEVICE);
         let link: Box<dyn Link> = if !usb.starts_with("/sys") && fake.is_file() {
-            Box::new(FakeBase::new(fake))
+            Box::new(FakeDevice::new(fake, schema))
         } else {
-            Box::new(Hidraw::open(&find_node(usb)?)?)
+            Box::new(Hidraw::open(&find_node(usb, schema.product)?)?)
         };
-        Ok(Self::new(link))
+        Ok(Self::new(link, schema))
     }
 
-    fn new(link: Box<dyn Link>) -> Self {
+    fn new(link: Box<dyn Link>, schema: &'static Schema) -> Self {
         Self {
             link,
+            schema,
             last_search: None,
         }
     }
 
-    pub fn get_state(&mut self) -> Result<BaseState> {
+    pub fn get_state(&mut self) -> Result<DeviceState> {
         let mut session = Session::start(self.link.as_mut())?;
         let versions = session.ask(Command::ReadVersions, &[])?;
         let versions =
             Versions::parse(&versions).ok_or(ControlError::NoAnswer(Command::ReadVersions))?;
+        if Some(versions.firmware) < self.schema.oldest_firmware {
+            return Err(ControlError::FirmwareTooOld);
+        }
         let header = session.get_header()?;
         let profile = session.get_profile(header.active())?;
         let simrig_profile = if profile.is_simrig_profile() {
@@ -236,7 +243,7 @@ impl Control {
                 SimrigProfile::Missing
             }
         };
-        Ok(BaseState {
+        Ok(DeviceState {
             versions,
             profile,
             simrig_profile,
@@ -250,7 +257,7 @@ impl Control {
         numbers.map(|number| session.get_profile(number)).collect()
     }
 
-    /// Makes the base use the profile of SimRig, also after it was without power. Nothing changes
+    /// Makes the device use the profile of SimRig, also after it was without power. Nothing changes
     /// if it does already, or has none.
     pub fn activate_simrig_profile(&mut self) -> std::result::Result<(), ActivationError> {
         let mut session = Session::start(self.link.as_mut())?;
@@ -266,11 +273,11 @@ impl Control {
         let chosen = header
             .with_active(profile.number())
             .ok_or(ControlError::NoAnswer(Command::ReadHeader))?;
-        session.activate(&header, &chosen, &profile)
+        session.activate(&header, &chosen, &self.schema.limit.apply(&profile))
     }
 
-    /// Copies the settings of a profile, as the base uses them now, to the profile of SimRig, and
-    /// activates that one. A base without it gets it, after its other profiles.
+    /// Copies the settings of a profile, as the device uses them now, to the profile of SimRig, and
+    /// activates that one. A device without it gets it, after its other profiles.
     pub fn copy_to_simrig_profile(
         &mut self,
         source: &Profile,
@@ -292,12 +299,12 @@ impl Control {
         let copy = current
             .to_simrig_profile(chosen.active())
             .ok_or(ControlError::NoAnswer(Command::ReadProfile))?;
-        session.activate(&header, &chosen, &copy)
+        session.activate(&header, &chosen, &self.schema.limit.apply(&copy))
     }
 
     /// Changes the active profile, if it is SimRig's, and returns it. `change` gets the profile as
-    /// the base has it now, and gives `None` for a setting that the firmware does not have. Without
-    /// [`Control::save_active_profile`] the base forgets the change when it has no power.
+    /// the device has it now, and gives `None` for a setting that the firmware does not have.
+    /// Without [`Control::save_active_profile`] the device forgets the change when it has no power.
     pub fn change_active_profile(
         &mut self,
         change: impl FnOnce(&Profile) -> Option<Profile>,
@@ -313,8 +320,8 @@ impl Control {
         Ok(changed)
     }
 
-    /// Writes the active profile, if it is SimRig's, to the memory of the base, as the base uses it
-    /// now. Returns it.
+    /// Writes the active profile, if it is SimRig's, to the memory of the device, as the device
+    /// uses it now. Returns it.
     pub fn save_active_profile(&mut self) -> Result<Profile> {
         let mut session = Session::start(self.link.as_mut())?;
         let header = session.get_header()?;
@@ -325,7 +332,7 @@ impl Control {
     }
 }
 
-/// Asks the base and takes its answers.
+/// Asks the device and takes its answers.
 struct Channel<'a> {
     link: &'a mut dyn Link,
     session: u32,
@@ -369,7 +376,7 @@ impl Channel<'_> {
             else {
                 continue;
             };
-            // The session is that of the program that holds the base, also in an answer to it.
+            // The session is that of the program that holds the device, also in an answer to it.
             if ![self.session, NO_SESSION].contains(&answer.session) {
                 return Err(ControlError::Held);
             }
@@ -387,8 +394,8 @@ impl Channel<'_> {
         Err(ControlError::NoAnswer(command))
     }
 
-    /// Sends it again when there is no answer, but not once another program holds the base: it must
-    /// keep its lock.
+    /// Sends it again when there is no answer, but not once another program holds the device: it
+    /// must keep its lock.
     fn unlock(&mut self) {
         let started_at = Instant::now();
         for _ in 0..UNLOCK_ATTEMPTS {
@@ -402,11 +409,11 @@ impl Channel<'_> {
     }
 }
 
-/// The base, held: no other program can change it. Dropping the session lets the base go, after an
-/// error too, or it would refuse every program.
+/// The device, held: no other program can change it. Dropping the session lets the device go, after
+/// an error too, or it would refuse every program.
 struct Session<'a> {
     channel: Channel<'a>,
-    /// Another program has the base now: an unlock would take it from that program.
+    /// Another program has the device now: an unlock would take it from that program.
     is_lost: bool,
 }
 
@@ -428,7 +435,7 @@ impl<'a> Session<'a> {
                 }
                 Err(ControlError::Held) => thread::sleep(HELD_DELAY),
                 Err(e) => {
-                    // The base can be locked, with only the answer lost.
+                    // The device can be locked, with only the answer lost.
                     channel.unlock();
                     return Err(e);
                 }
@@ -492,7 +499,7 @@ impl<'a> Session<'a> {
         Ok(None)
     }
 
-    /// The base uses the profile at once, if it is the active one, and forgets it without power.
+    /// The device uses the profile at once, if it is the active one, and forgets it without power.
     fn apply_profile(&mut self, profile: &Profile) -> Result<()> {
         self.ask(Command::ApplyProfile, profile.message())?;
         if self.get_profile(profile.number())? != *profile {
@@ -501,7 +508,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// Writes a profile to the memory of the base, and the header with it. The base only writes
+    /// Writes a profile to the memory of the device, and the header with it. The device only writes
     /// when it gets the last profile, so that one follows, as it is.
     fn save_profile(&mut self, profile: &Profile, last: &Profile) -> Result<()> {
         let deadline = Instant::now() + SAVE_ANSWER_TIME;
@@ -513,30 +520,29 @@ impl<'a> Session<'a> {
     }
 
     /// Makes `profile`, with these settings, the active one, as `chosen` says, and saves both. If
-    /// the base does not take them, it gets back the choice it had `before`.
+    /// the device does not take them, it gets back the choice it had `before`.
     fn activate(
         &mut self,
         before: &Header,
         chosen: &Header,
         profile: &Profile,
     ) -> std::result::Result<(), ActivationError> {
-        let profile = profile.with_narrowed_end_stop();
-        let last = self.get_last_profile(chosen, &profile)?;
+        let last = self.get_last_profile(chosen, profile)?;
         let outcome = self
             .write_header(chosen)
-            .and_then(|()| self.apply_profile(&profile));
+            .and_then(|()| self.apply_profile(profile));
         if let Err(e) = outcome {
             return Err(match self.undo_choice(before) {
                 Ok(()) => ActivationError::Undone(e),
                 Err(_) => ActivationError::Unfinished(e),
             });
         }
-        self.save_profile(&profile, &last)
+        self.save_profile(profile, &last)
             .map_err(ActivationError::NotSaved)
     }
 
     fn undo_choice(&mut self, before: &Header) -> Result<()> {
-        // The base is another program's now.
+        // The device is another program's now.
         if self.is_lost {
             return Err(ControlError::Held);
         }
@@ -564,7 +570,7 @@ impl Drop for Session<'_> {
     }
 }
 
-/// The same for the life of the adapter: if an unlock is lost, the base is still held by this
+/// The same for the life of the adapter: if an unlock is lost, the device is still held by this
 /// session, and the next operation can go on and unlock it.
 static SESSION_ID: LazyLock<u32> = LazyLock::new(create_random_number);
 
@@ -574,20 +580,20 @@ fn create_random_number() -> u32 {
 }
 
 /// The hidraw node of a USB device that takes the settings report. The pedals have the same report,
-/// and can be on the port of the base a moment later: only a node of the base counts.
-fn find_node(usb: &Path) -> Result<PathBuf> {
+/// and can be on the port of the device a moment later: only a node of the device counts.
+fn find_node(usb: &Path, product: u16) -> Result<PathBuf> {
     let list = |directory: &Path| -> Vec<PathBuf> {
         let entries = fs::read_dir(directory).into_iter().flatten().flatten();
         entries.map(|entry| entry.path()).collect()
     };
-    let base = format!("0003:{VENDOR:04X}:{BASE:04X}.");
-    let is_base = |hid: &PathBuf| {
+    let base = format!("0003:{VENDOR:04X}:{product:04X}.");
+    let is_device = |hid: &PathBuf| {
         let name = hid.file_name().unwrap_or_default();
         name.to_string_lossy().starts_with(&base)
     };
     let mut without_report = false;
     let hids = list(usb).into_iter().flat_map(|interface| list(&interface));
-    for hid in hids.filter(is_base) {
+    for hid in hids.filter(is_device) {
         let Some(node) = list(&hid.join("hidraw")).into_iter().next() else {
             continue;
         };
@@ -599,7 +605,7 @@ fn find_node(usb: &Path) -> Result<PathBuf> {
         without_report = true;
     }
     Err(if without_report {
-        ControlError::NoSettingsReport
+        ControlError::FirmwareTooOld
     } else {
         ControlError::NoNode
     })
@@ -646,26 +652,28 @@ impl Link for Hidraw {
     }
 }
 
-/// Answers like a base, from and to the file.
-struct FakeBase {
+/// Answers like a device, from and to the file.
+struct FakeDevice {
     file: PathBuf,
+    schema: &'static Schema,
     session: Option<u32>,
     answer: Option<Message>,
     /// The profiles that the next write of the memory takes.
     to_save: Vec<ProfileNumber>,
 }
 
-impl FakeBase {
-    fn new(file: PathBuf) -> Self {
+impl FakeDevice {
+    fn new(file: PathBuf, schema: &'static Schema) -> Self {
         Self {
             file,
+            schema,
             session: None,
             answer: None,
             to_save: Vec::new(),
         }
     }
 
-    /// The payload of the answer, or `None` when the base stays silent.
+    /// The payload of the answer, or `None` when the device stays silent.
     fn answer(&mut self, request: &Message) -> io::Result<Option<Vec<u8>>> {
         let text = fs::read_to_string(&self.file)?;
         let mut lines: BTreeMap<String, String> = text
@@ -683,7 +691,7 @@ impl FakeBase {
                     let name = p.name().into_bytes();
                     p.with_header(p.number(), &name[..name.len().min(MAX_NAME_BYTES)])
                 })
-                .ok_or_else(|| io::Error::other("not a profile of the base"))
+                .ok_or_else(|| io::Error::other("not a profile of the device"))
         };
         const READ_VERSIONS: u8 = Command::ReadVersions as u8;
         const READ_HEADER: u8 = Command::ReadHeader as u8;
@@ -692,8 +700,8 @@ impl FakeBase {
         const APPLY_PROFILE: u8 = Command::ApplyProfile as u8;
         const SAVE_PROFILE: u8 = Command::SaveProfile as u8;
         let mut is_answered = true;
-        // Like the real one, it never has a software end stop wider than the rotation. It cuts long
-        // names: what the real one does with them is not known.
+        // Like the real one, it keeps the limited setting inside its range. It cuts long names:
+        // what the real one does with them is not known.
         match request.command {
             READ_VERSIONS => return Ok(Some(get("versions").unwrap_or_default())),
             READ_HEADER => return Ok(Some(get("header").unwrap_or_default())),
@@ -728,14 +736,7 @@ impl FakeBase {
             APPLY_PROFILE if lines.contains_key(fault::REFUSES) => return Ok(Some(Vec::new())),
             APPLY_PROFILE if lines.contains_key(fault::MUTE) => return Ok(None),
             APPLY_PROFILE => {
-                let profile = get_profile(&request.payload)?;
-                let rotation = profile.get(Field::RotationDegrees).unwrap_or(u32::MAX);
-                let profile = match profile.get(Field::SoftEndStopDegrees) {
-                    Some(end_stop) if end_stop > rotation => profile
-                        .with(Field::SoftEndStopDegrees, rotation)
-                        .unwrap_or(profile),
-                    _ => profile,
-                };
+                let profile = self.schema.limit.apply(&get_profile(&request.payload)?);
                 let name = format!("profile-{}", profile.number());
                 lines.insert(name, format_hex(profile.message()));
             }
@@ -769,7 +770,7 @@ impl FakeBase {
     }
 }
 
-impl Link for FakeBase {
+impl Link for FakeDevice {
     fn send(&mut self, report: &Report) -> io::Result<()> {
         const LOCK: u8 = Command::Lock as u8;
         const UNLOCK: u8 = Command::Unlock as u8;
@@ -832,7 +833,8 @@ mod tests {
     use std::rc::Rc;
 
     use super::*;
-    use crate::profile::SIMRIG_PROFILE;
+    use crate::base::{self, DAMPING};
+    use crate::profile::{Field, SIMRIG_PROFILE};
 
     const VERSIONS: &str = "versions 0a 02 08 04 12 04 08 01 10 1b\n";
     /// 7 profiles, number 4 active, 100 at most.
@@ -869,8 +871,8 @@ mod tests {
     }
 
     impl Base {
-        fn fake(&self) -> FakeBase {
-            FakeBase::new(self.usb.join(FAKE_BASE))
+        fn fake(&self) -> FakeDevice {
+            FakeDevice::new(self.usb.join(FAKE_DEVICE), &base::SCHEMA)
         }
 
         fn new(name: &str, lines: &[&str]) -> Self {
@@ -878,16 +880,16 @@ mod tests {
                 std::env::temp_dir().join(format!("simrig-vrs-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&usb);
             fs::create_dir_all(&usb).unwrap();
-            fs::write(usb.join(FAKE_BASE), lines.concat()).unwrap();
+            fs::write(usb.join(FAKE_DEVICE), lines.concat()).unwrap();
             Self { usb }
         }
 
         fn text(&self) -> String {
-            fs::read_to_string(self.usb.join(FAKE_BASE)).unwrap()
+            fs::read_to_string(self.usb.join(FAKE_DEVICE)).unwrap()
         }
 
         fn set_text(&self, text: &str) {
-            fs::write(self.usb.join(FAKE_BASE), text).unwrap();
+            fs::write(self.usb.join(FAKE_DEVICE), text).unwrap();
         }
 
         fn has_line(&self, line: &str) -> bool {
@@ -924,14 +926,14 @@ mod tests {
     #[test]
     fn a_change_is_used_and_not_saved() {
         let base = ready("apply", "");
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let state = control.get_state().unwrap();
         assert_eq!(state.versions.firmware.to_string(), "1.27");
         assert_eq!(state.simrig_profile, SimrigProfile::Active);
-        assert_eq!(state.profile.get(Field::Damping), Some(10));
+        assert_eq!(state.profile.get(DAMPING), Some(10));
 
-        let profile = control.set(Field::Damping, 11).unwrap();
-        assert_eq!(profile.get(Field::Damping), Some(11));
+        let profile = control.set(DAMPING, 11).unwrap();
+        assert_eq!(profile.get(DAMPING), Some(11));
         let changed = profile_line(4, SIMRIG_PROFILE, "0b");
         assert!(base.has_line(&changed));
         assert!(!base.text().contains("saved"));
@@ -945,31 +947,31 @@ mod tests {
     fn a_change_keeps_what_another_program_changed() {
         let line = |settings| profile_line(4, SIMRIG_PROFILE, settings);
         let base = Base::new("merge", &[VERSIONS, HEADER, &line("0a 48 01")]);
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         control.get_state().unwrap();
         base.set_text(&[HEADER, &line("0a 48 05")].concat());
-        control.set(Field::Damping, 11).unwrap();
+        control.set(DAMPING, 11).unwrap();
         assert!(base.has_line(&line("0b 48 05")));
     }
 
     #[test]
     fn a_base_another_program_holds_is_left_alone() {
         let base = ready("held", "held\n");
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let before = base.text();
-        let error = control.set(Field::Damping, 11).unwrap_err();
+        let error = control.set(DAMPING, 11).unwrap_err();
         assert!(matches!(error, ControlError::Held), "{error:?}");
         assert_eq!(base.text(), before);
         // It works again once the other program is done.
         base.set_text(&before.replace("held\n", ""));
-        control.set(Field::Damping, 11).unwrap();
+        control.set(DAMPING, 11).unwrap();
     }
 
     #[test]
     fn a_value_the_base_ignores_is_an_error() {
         let base = ready("refuses", "refuses\n");
-        let mut control = Control::open(&base.usb).unwrap();
-        let error = control.set(Field::Damping, 11).unwrap_err();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
+        let error = control.set(DAMPING, 11).unwrap_err();
         assert!(matches!(error, ControlError::Refused(_)), "{error:?}");
     }
 
@@ -977,9 +979,9 @@ mod tests {
     fn a_profile_with_the_number_of_another_one_is_not_written() {
         let wrong = profile_line(5, SIMRIG_PROFILE, "0a").replace("profile-5", "profile-4");
         let base = Base::new("other", &[VERSIONS, HEADER, &wrong]);
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let before = base.text();
-        assert!(control.set(Field::Damping, 11).is_err());
+        assert!(control.set(DAMPING, 11).is_err());
         assert_eq!(base.text(), before);
     }
 
@@ -999,7 +1001,7 @@ mod tests {
             let before = base.text();
             assert_eq!(control.get_state().unwrap().simrig_profile, expected);
             commands.borrow_mut().clear();
-            let change = control.set(Field::Damping, 11);
+            let change = control.set(DAMPING, 11);
             assert_eq!(change, Err(ControlError::OtherProfile));
             let save = control.save_active_profile();
             assert_eq!(save, Err(ControlError::OtherProfile));
@@ -1045,7 +1047,7 @@ mod tests {
             }
             let state = control.get_state().unwrap();
             assert_eq!(state.simrig_profile, SimrigProfile::Active);
-            assert_eq!(state.profile.get(Field::Damping), Some(30));
+            assert_eq!(state.profile.get(DAMPING), Some(30));
             base.cycle_power();
         }
         // Nothing to do: nothing is written.
@@ -1059,7 +1061,7 @@ mod tests {
         let mine = profile_line(4, "Mine", "0a");
         let base = Base::new("none", &[VERSIONS, HEADER, &mine]);
         let before = base.text();
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         control.activate_simrig_profile().unwrap();
         assert_eq!(base.text(), before);
     }
@@ -1089,7 +1091,7 @@ mod tests {
         let own = profile_line(5, SIMRIG_PROFILE, "1e");
         let lines = [VERSIONS, HEADER, &own, &last_line()];
         let base = Base::new("again", &lines);
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let profiles = control.list_profiles().unwrap();
         // The settings of the moment count, not those of the list.
         let last = profile_line(6, "Last", "15");
@@ -1107,7 +1109,7 @@ mod tests {
         let mine = profile_line(4, "Mine", "0a");
         let full = HEADER.replace("18 64", "18 07");
         let base = Base::new("full", &[VERSIONS, &full, &mine, &last_line()]);
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let profiles = control.list_profiles().unwrap();
         let before = base.text();
         let error = control.copy_to_simrig_profile(&profiles[4]);
@@ -1217,7 +1219,7 @@ mod tests {
         let settings = |end_stop| format!("0a 18 9c 04 b0 01 {end_stop}");
         let mine = profile_line(4, "Mine", &settings("84 07"));
         let base = Base::new("narrow", &[VERSIONS, HEADER, &mine]);
-        let mut control = Control::open(&base.usb).unwrap();
+        let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
         let profiles = control.list_profiles().unwrap();
         control.copy_to_simrig_profile(&profiles[4]).unwrap();
         let own = profile_line(7, SIMRIG_PROFILE, &settings("9c 04"));
@@ -1235,7 +1237,7 @@ mod tests {
 
     /// A fake base that keeps the commands it got, and can lose the unlocks.
     struct Recorder {
-        fake: FakeBase,
+        fake: FakeDevice,
         commands: Rc<RefCell<Vec<u8>>>,
         lost_unlocks: usize,
     }
@@ -1262,7 +1264,7 @@ mod tests {
             commands: Rc::clone(&commands),
             lost_unlocks,
         };
-        (Control::new(Box::new(link)), commands)
+        (Control::new(Box::new(link), &base::SCHEMA), commands)
     }
 
     #[test]
@@ -1270,7 +1272,7 @@ mod tests {
         let base = Base::new("unlock", &[VERSIONS, &simrig_line()]);
         let (mut control, commands) = record(&base, 0);
         // Without a header nobody knows the active profile: no profile is asked for or written.
-        let error = control.set(Field::Damping, 11).unwrap_err();
+        let error = control.set(DAMPING, 11).unwrap_err();
         assert_eq!(error, ControlError::NoAnswer(Command::ReadHeader));
         assert_eq!(*commands.borrow(), [0x00, 0x02, 0x01]);
     }
@@ -1280,10 +1282,10 @@ mod tests {
     fn a_save_ends_with_the_last_profile() {
         let base = ready("save", "");
         let (mut control, commands) = record(&base, 0);
-        control.set(Field::Damping, 11).unwrap();
+        control.set(DAMPING, 11).unwrap();
         commands.borrow_mut().clear();
         let saved = control.save_active_profile().unwrap();
-        assert_eq!(saved.get(Field::Damping), Some(11));
+        assert_eq!(saved.get(DAMPING), Some(11));
         let expected = [0x00, 0x02, 0x04, 0x04, 0x05, 0x05, 0x01];
         assert_eq!(*commands.borrow(), expected);
         let changed = profile_line(4, SIMRIG_PROFILE, "0b");
@@ -1315,7 +1317,7 @@ mod tests {
 
     /// A fake base that gives the lock to another program after a command.
     struct Losing {
-        fake: FakeBase,
+        fake: FakeDevice,
         commands: Rc<RefCell<Vec<u8>>>,
         after: Command,
     }
@@ -1342,7 +1344,7 @@ mod tests {
             commands: Rc::clone(&commands),
             after,
         };
-        (Control::new(Box::new(link)), commands)
+        (Control::new(Box::new(link), &base::SCHEMA), commands)
     }
 
     #[test]
@@ -1387,7 +1389,7 @@ mod tests {
     /// A base that another program holds, from the start or right after SimRig's first unlock. The
     /// other program asks something each time before SimRig takes its answer.
     struct Shared {
-        fake: FakeBase,
+        fake: FakeDevice,
         is_held: bool,
         unlocks_while_held: Rc<Cell<usize>>,
     }
@@ -1429,7 +1431,7 @@ mod tests {
                 is_held,
                 unlocks_while_held: Rc::clone(&unlocks_while_held),
             });
-            let outcome = Control::new(link).get_state().map(|_| ());
+            let outcome = Control::new(link, &base::SCHEMA).get_state().map(|_| ());
             let expected = if is_held {
                 Err(ControlError::Held)
             } else {
@@ -1459,14 +1461,14 @@ mod tests {
         }
         let link = Box::new(Hanging);
         let started_at = Instant::now();
-        let error = Control::new(link).get_state().unwrap_err();
+        let error = Control::new(link, &base::SCHEMA).get_state().unwrap_err();
         assert_eq!(error, ControlError::NoAnswer(Command::Lock));
         assert!(started_at.elapsed() < Duration::from_secs(3));
     }
 
     fn plug_hidraw(name: &str, descriptor: &[u8]) -> Base {
         let base = Base::new(name, &[]);
-        fs::remove_file(base.usb.join(FAKE_BASE)).unwrap();
+        fs::remove_file(base.usb.join(FAKE_DEVICE)).unwrap();
         let hid = base.usb.join("1-2:1.0/0003:0483:A355.0001");
         fs::create_dir_all(hid.join("hidraw/hidraw7")).unwrap();
         fs::write(hid.join("report_descriptor"), descriptor).unwrap();
@@ -1476,10 +1478,13 @@ mod tests {
     #[test]
     fn the_node_is_the_one_with_the_settings_report() {
         let base = plug_hidraw("node", &[0x05, 0x01, 0x85, 0x01, 0x85, 0x66]);
-        assert_eq!(find_node(&base.usb).unwrap(), Path::new("/dev/hidraw7"));
+        assert_eq!(
+            find_node(&base.usb, base::PRODUCT).unwrap(),
+            Path::new("/dev/hidraw7")
+        );
         let base = plug_hidraw("old", &[0x05, 0x01, 0x85, 0x01]);
-        let error = find_node(&base.usb).unwrap_err();
-        assert!(matches!(error, ControlError::NoSettingsReport), "{error:?}");
+        let error = find_node(&base.usb, base::PRODUCT).unwrap_err();
+        assert!(matches!(error, ControlError::FirmwareTooOld), "{error:?}");
         // The pedals have the same report.
         let hids = base.usb.join("1-2:1.0");
         fs::rename(
@@ -1487,7 +1492,7 @@ mod tests {
             hids.join("0003:0483:A3BE.0002"),
         )
         .unwrap();
-        let error = find_node(&base.usb).unwrap_err();
+        let error = find_node(&base.usb, base::PRODUCT).unwrap_err();
         assert!(matches!(error, ControlError::NoNode), "{error:?}");
     }
 }

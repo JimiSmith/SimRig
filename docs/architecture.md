@@ -1268,66 +1268,79 @@ pedals (`0483:a3be`) and the R295 rim (`0483:a44c`). The vendor id is STMicroele
 with other devices: only these ids are taken.
 
 **The base** speaks the USB standard for force feedback and is in hid-universal-pidff's table. It
-has no buttons and gives no rim. Its settings go over a HID feature report, with the protocol
+has no buttons and gives no rim.
+
+**The settings of the base and of the R295** go over a HID feature report, with the protocol
 described in [`docs/protocols/vrs.md`](protocols/vrs.md): the plugin reads the active profile,
-changes one value in it and sends it back whole, so what SimRig does not show is kept. The base uses
-a change at once and forgets it without power; saving writes the profile to its memory, once for
-settings saved one right after the other, and sends the last profile after it, unchanged, because
-the base writes its memory when it gets that one.
+changes one value in it and sends it back whole, so what SimRig does not show is kept. The device
+uses a change at once and forgets it without power; saving writes the profile to its memory, once
+for settings saved one right after the other, and sends the last profile after it, unchanged,
+because the device writes its memory when it gets that one. What the two have in common is in
+`settings.rs`, `device_settings.rs` and `control.rs`; the settings of each one, its texts and its
+tested firmware are a `Schema` in `base.rs` and `rim.rs`.
 
-**SimRig changes only a profile of its own** in the base, `__SimRig__Gen`: those made in VRS One are
-read and copied, never changed (a save only sends the last one again, as it is). A guided procedure
-adds it, after the others, as a copy of one that the user picks; until then the settings are
-disabled with that reason. The same procedure copies another profile to it later. SimRig finds it by
-its name, since a number changes when a profile before it is removed. So setups are switched with
-SimRig's presets.
+**SimRig changes only a profile of its own** in each device, `__SimRig__Gen`: those made in VRS One
+are read and copied, never changed (a save only sends the last one again, as it is). A guided
+procedure adds it, after the others, as a copy of one that the user picks; until then the settings
+are disabled with that reason. The same procedure copies another profile to it later. SimRig finds
+it by its name, since a number changes when a profile before it is removed. So setups are switched
+with SimRig's presets.
 
-SimRig makes the base use its profile, and keep that choice, once each time the base is found. When
-another program chooses another profile after that, the settings are disabled with that reason until
-SimRig's is chosen again or SimRig starts again. A base that does not take the choice gets back the
-one it had, and SimRig does not try again. If it stops halfway, SimRig sends it nothing more and
-tells the user to switch it off and on: its memory was not written yet.
+SimRig makes the device use its profile, and keep that choice, once each time the device is found.
+When another program chooses another profile after that, the settings are disabled with that reason
+until SimRig's is chosen again or SimRig starts again. A device that does not take the choice gets
+back the one it had, and SimRig does not try again. If it stops halfway, SimRig sends it nothing
+more and tells the user to take its power away for a moment: its memory was not written yet.
 
-Rotation, force feedback strength, natural damper, friction and inertia are standard parameters; end
-stops, static force reduction, non-linearity, the force feedback filter, the centering spring and
-where each effect comes from (base, game or both) are custom ones. A setting that the filter mode in
-use ignores is disabled with that reason. The torque limit is shown only. The base narrows the
-software end stop with the rotation and never widens it again: the plugin remembers the one that was
-meant and sends it with the next rotation, so undoing a change or applying a preset gets both back.
+The base's rotation, force feedback strength, natural damper, friction and inertia are standard
+parameters; end stops, static force reduction, non-linearity, the force feedback filter, the
+centering spring and where each effect comes from (base, game or both) are custom ones. A setting
+that the filter mode in use ignores is disabled with that reason. The torque limit is shown only.
+The base narrows the software end stop with the rotation and never widens it again: the plugin
+remembers the one that was meant and sends it with the next rotation, so undoing a change or
+applying a preset gets both back.
 
-The commands that move the motor, erase the settings, start a firmware update or change the torque
-limit are not in the plugin's type of commands, so it cannot send them. Every operation locks the
-base and unlocks it, after an error too, and the adapter ignores Ctrl+C and a logout, which would
-stop it halfway: it ends when the app is gone. While another program holds the base (VRS One, the
-official app), the change fails with that reason. On a firmware too old for the settings, the force
-feedback strength goes through the input interface, marked. On one other than 1.27 the settings carry
-an unverified caveat.
+The commands that move the motor, light the LEDs, erase the settings, start a firmware update or
+change the torque limit are not in the plugin's type of commands, so it cannot send them. Every
+operation locks the device and unlocks it, after an error too, and the adapter ignores Ctrl+C and a
+logout, which would stop it halfway: it ends when the app is gone. While another program holds the
+device (VRS One, the official app), the change fails with that reason. On a base with a firmware too
+old for the settings, the force feedback strength goes through the input interface, marked. On a
+firmware other than the tested one (1.27 for the base, 1.9 for the R295) the settings carry an
+unverified caveat; the R295 has none before 1.9.
 
 **The pedals** are three axes without force feedback, on the kernel's generic HID driver. Which axis
-is which pedal can change with how the pedals are plugged into their controller. The controller keeps
-the pedal of each port in its calibration, which SimRig does not read: they are mapped by pressing
-each one, and again when they are plugged in differently.
+is which pedal can change with how the pedals are plugged into their controller. The controller
+keeps the pedal of each port in its calibration, which SimRig does not read: they are mapped by
+pressing each one, and again when they are plugged in differently.
 
-**The R295** gives its buttons, named from its manual, and one clutch axis, which both clutch paddles
-move and which is never offered as a pedal. Its descriptor declares 128 buttons, but the kernel's
-input interface gives only 80 of them; the 70 that the manual names are all there. The plugin ships
-its own picture of it (§4.1). Its own settings (LEDs, clutch mode, rotary modes) are not supported
-yet.
+**The R295** gives its buttons, named from its manual, and its clutch paddles, which are never
+offered as pedals: one axis that both move, or an axis each when its analog paddle mode says so. Its
+descriptor declares 128 buttons, but the kernel's input interface gives only 80 of them; the 70 that
+the manual names are all there. The plugin ships its own picture of it (§4.1). The analog paddle
+mode and the LED brightness are standard parameters; the master clutch, the bite point, the dead
+zones, the shifters, the mode of each rotary and the alt buttons are custom ones. The rim keeps the
+shifters' attack point half the hysteresis away from both ends, which the plugin handles as the end
+stop of the base. The colors of the LEDs are not supported yet: they are not in a profile, and VRS
+One sends them with a command of its own.
 
 **The driver** is the one of the standard force feedback bases, with SimRig's udev rules for VRS:
 the bundled universal-pidff on kernels older than 6.15, shared with the other plugins. udev lists
-neither the base nor the pedals as a joystick: the base has axes and no buttons, and three axes alone
-pass for an accelerometer. Games then find neither and the user gets no access, so the rules mark
-both, and give access to the base's settings. Where the module and that access are already there (the
-kernel's module and a rule of the user, for example), `status` reports the driver as provided by the
-system and nothing is installed. udev lists the rim and gives it to the user by itself, and it needs
-no module: with only the rim plugged in, `status` reports the same.
+neither the base nor the pedals as a joystick: the base has axes and no buttons, and three axes
+alone pass for an accelerometer. Games then find neither and the user gets no access, so the rules
+mark both, and give access to the settings of the base and the R295. Where the module and that
+access are already there (the kernel's module and a rule of the user, for example), `status` reports
+the driver as provided by the system and nothing is installed. udev lists the rim and gives its
+inputs to the user by itself, and it needs no module: with only the rim plugged in and its settings
+open, `status` reports the same.
 
-Tested end to end on a fake base that checks every message and answers it like the real one.
+Tested end to end on a fake device that checks every message and answers it like the real ones.
 Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
 rotation and software end stop changed, damping saved and kept without power, the profile of SimRig
 added and kept without power, a choice taken back after the base refused the new profile), its
-pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
+pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, settings
+read, and the brightness, shifters and dead zones changed without saving). Not tried yet on a real
+R295: adding the profile, saving, and the other settings.
 
 ## 12. Decisions
 

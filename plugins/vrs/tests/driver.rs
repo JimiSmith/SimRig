@@ -112,30 +112,35 @@ fn a_device_games_do_not_list_needs_only_access() {
     assert!(status.needs_only_access(), "{status:?}");
 }
 
-/// Gives the base plugged in a hidraw node, where its settings are. Returns the node.
-fn add_settings_node(sb: &Sandbox) -> std::path::PathBuf {
-    let hid = "sys/bus/usb/devices/1-a355/1-a355:1.0/0003:0483:A355.0001";
-    fs::create_dir_all(sb.file(&format!("{hid}/hidraw/hidraw7"))).unwrap();
+/// Gives a device plugged in a hidraw node, where its settings are. Returns the node.
+fn add_settings_node(sb: &Sandbox, pid: u16) -> std::path::PathBuf {
+    let hid = format!("1-{pid:04x}/1-{pid:04x}:1.0/0003:0483:{pid:04X}.0001/hidraw/hidraw7");
+    fs::create_dir_all(sb.file(&format!("sys/bus/usb/devices/{hid}"))).unwrap();
     sb.write("dev/hidraw7", "");
     sb.file("dev/hidraw7")
 }
 
 #[test]
-fn a_base_whose_settings_do_not_open_needs_only_access() {
-    let sb = kernel_sandbox("settings");
-    sb.plug(0x0483, 0xa355, Some("hid-universal-pidff"));
-    add_input_node(&sb, 0xa355, 23, Listed::Joystick);
-    let node = add_settings_node(&sb);
-    assert!(sb.status().provided_by_system);
+fn a_device_whose_settings_do_not_open_needs_only_access() {
+    for (name, pid, driver) in [
+        ("settings", 0xa355, "hid-universal-pidff"),
+        ("rim-settings", 0xa44c, "hid-generic"),
+    ] {
+        let sb = kernel_sandbox(name);
+        sb.plug(0x0483, pid, Some(driver));
+        add_input_node(&sb, pid, 23, Listed::Joystick);
+        let node = add_settings_node(&sb, pid);
+        assert!(sb.status().provided_by_system, "{name}");
 
-    fs::remove_file(node).unwrap();
-    let status = sb.status();
-    assert!(!status.provided_by_system, "{status:?}");
-    assert_eq!(status.user_access, Some(false));
-    assert!(status.needs_only_access(), "{status:?}");
+        fs::remove_file(node).unwrap();
+        let status = sb.status();
+        assert!(!status.provided_by_system, "{name}: {status:?}");
+        assert_eq!(status.user_access, Some(false), "{name}");
+        assert!(status.needs_only_access(), "{name}: {status:?}");
+    }
 }
 
-/// udev gives a rim to the user and games by itself, and it needs no module.
+/// udev gives the inputs of a rim to the user and games by itself, and it needs no module.
 #[test]
 fn a_rim_alone_needs_nothing() {
     for (name, module) in [("rim", true), ("rim-old-kernel", false)] {
@@ -188,7 +193,7 @@ fn the_rules_give_the_settings_and_list_the_devices_as_joysticks() {
         assert!(rule.ends_with(r#"TAG+="uaccess""#), "{rule}");
         rule
     };
-    assert!(rule("hidraw").contains(r#"ATTRS{idProduct}=="a355""#));
+    assert!(rule("hidraw").contains(r#"ATTRS{idProduct}=="a355|a44c""#));
     let input = rule("input");
     assert!(
         input.contains(r#"ATTRS{idProduct}=="a355|a3be""#),
@@ -268,7 +273,7 @@ fn devices_agree_with_the_module() {
                 assert!(table.contains(name), "{pair} not driven");
             }
             Kind::Pedals => assert!(list("COVERED=").contains(&pair), "{pair}"),
-            Kind::Rim { .. } => assert!(list("DEVICES=").contains(&pair), "{pair}"),
+            Kind::Rim { .. } => assert_eq!(list("RIM="), format!("RIM={pair}")),
         }
     }
 }

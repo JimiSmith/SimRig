@@ -1,52 +1,28 @@
-//! What the payloads of the base hold: Protocol Buffers messages. A profile stays as the base sent
-//! it, and a change replaces one value in it, so the fields SimRig does not know are kept.
+//! What the payloads of a device hold: Protocol Buffers messages. A profile stays as the device
+//! sent it, and a change replaces one value in it, so the fields SimRig does not know are kept.
 
 use std::ops::Range;
 
-/// The settings of a profile that SimRig changes, by their number in the schema of the base.
-/// `torqueUpperBound` (24) is not here: it is the limit of the motor, and SimRig never sets it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Field {
-    RotationDegrees = 3,
-    FfbForce = 6,
-    Smoothing = 7,
-    Damping = 8,
-    Friction = 9,
-    Inertia = 10,
-    Spring = 11,
-    DampingOverride = 12,
-    FrictionOverride = 13,
-    InertiaOverride = 14,
-    SpringOverride = 15,
-    StaticForceReduction = 17,
-    NonLinearity = 18,
-    SlewRate = 19,
-    EndStopMaxForce = 20,
-    EndStopStiffness = 21,
-    SoftEndStopDegrees = 22,
-    IsSoftEndStopEnabled = 23,
-    FilterMode = 30,
-    MotorSlewRate = 31,
-    SoftwareSlewRate = 32,
-    PredictionLevel = 33,
-    PredictionPeakDamp = 34,
-    StepBandStartFreq = 35,
-    StepBandDamping = 36,
-    LowPassCutoffFreq = 37,
+/// A setting of a profile, by its number in the schema of the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Field(u32);
+
+impl Field {
+    pub const fn new(number: u32) -> Self {
+        Self(number)
+    }
 }
 
-/// The profile that SimRig makes in the base and changes. Those the user made are only read.
+/// The profile that SimRig makes in the device and changes. Those the user made are only read.
 pub const SIMRIG_PROFILE: &str = "__SimRig__Gen";
 
-/// The longest name that VRS One gives a profile. A base does not take a longer one as it is.
+/// The longest name that VRS One gives a profile. A device does not take a longer one as it is.
 pub const MAX_NAME_BYTES: usize = 15;
 const _: () = assert!(SIMRIG_PROFILE.len() <= MAX_NAME_BYTES);
 
 const PROFILE_HEADER: u32 = 1;
 const PROFILE_NUMBER: u32 = 1;
 const PROFILE_NAME: u32 = 2;
-const TORQUE_UPPER_BOUND: u32 = 24;
 
 const PROFILE_COUNT: u32 = 1;
 const ACTIVE_PROFILE: u32 = 2;
@@ -63,6 +39,8 @@ struct Entry {
 enum Content {
     /// A whole number, and where it is in the message.
     Number(u32, Range<usize>),
+    /// A number with decimals, and where it is in the message.
+    Decimal(f32, Range<usize>),
     Bytes(Range<usize>),
     /// A type of value that no setting has.
     Other,
@@ -111,7 +89,11 @@ fn parse_entries(message: &[u8]) -> Option<Vec<Entry>> {
                 let end = start.checked_add(usize::try_from(length).ok()?)?;
                 (Content::Bytes(start..end), end)
             }
-            5 => (Content::Other, start.checked_add(4)?),
+            5 => {
+                let end = start.checked_add(4)?;
+                let bytes = message.get(start..end)?.try_into().ok()?;
+                (Content::Decimal(f32::from_le_bytes(bytes), start..end), end)
+            }
             _ => return None,
         };
         if end > message.len() {
@@ -206,7 +188,7 @@ impl std::fmt::Display for ProfileNumber {
     }
 }
 
-/// Which profiles a base has and which one it uses, as the base sent it in the answer to
+/// Which profiles a device has and which one it uses, as the device sent it in the answer to
 /// [`ReadHeader`](crate::protocol::Command::ReadHeader).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -249,13 +231,13 @@ impl Header {
         (self.count, self.active) == (other.count, other.active)
     }
 
-    /// The same profiles with another one active, or `None` when the base does not have it.
+    /// The same profiles with another one active, or `None` when the device does not have it.
     pub fn with_active(&self, number: ProfileNumber) -> Option<Self> {
         let field = number_field(ACTIVE_PROFILE, number.0);
         Self::parse(replace_field(&self.message, ACTIVE_PROFILE, &field)?)
     }
 
-    /// One more profile, active, or `None` when the base is full.
+    /// One more profile, active, or `None` when the device is full.
     pub fn with_new_profile(&self) -> Option<Self> {
         let max = parse_number_or_zero(&self.message, MAX_PROFILE_COUNT)?;
         if self.count >= max {
@@ -267,7 +249,7 @@ impl Header {
     }
 }
 
-/// A settings profile, as the base sent it.
+/// A settings profile, as the device sent it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     message: Vec<u8>,
@@ -321,31 +303,34 @@ impl Profile {
         Self::parse(replace_field(&self.message, PROFILE_HEADER, &header)?)
     }
 
-    /// The same profile with the software end stop inside the rotation, as the base narrows it.
-    pub fn with_narrowed_end_stop(&self) -> Self {
-        let rotation = self.get(Field::RotationDegrees);
-        let is_wider = rotation.is_some() && self.get(Field::SoftEndStopDegrees) > rotation;
-        let narrowed = rotation
-            .filter(|_| is_wider)
-            .and_then(|degrees| self.with(Field::SoftEndStopDegrees, degrees));
-        narrowed.unwrap_or_else(|| self.clone())
+    fn find_setting(&self, field: Field) -> Option<Content> {
+        let entries = parse_entries(&self.message)?.into_iter().rev();
+        let mut contents = entries.filter(|e| e.number == field.0).map(|e| e.content);
+        contents.find(|c| matches!(c, Content::Number(..) | Content::Decimal(..)))
     }
 
-    /// The value of a setting, or `None` when the firmware does not have it.
+    /// The value of a setting, without its decimals, or `None` when the firmware does not have it.
     pub fn get(&self, field: Field) -> Option<u32> {
-        find_number(&self.message, field as u32).map(|(value, _)| value)
+        match self.find_setting(field)? {
+            Content::Number(value, _) => Some(value),
+            Content::Decimal(value, _) => Some(value.round() as u32),
+            _ => None,
+        }
     }
 
-    /// The current limit of the motor, in newton metres.
-    pub fn torque_limit_nm(&self) -> Option<u32> {
-        find_number(&self.message, TORQUE_UPPER_BOUND).map(|(value, _)| value)
-    }
-
-    /// The same profile with one setting changed, or `None` when the firmware does not have it.
+    /// The same profile with one setting changed, or `None` when the firmware does not have it. The
+    /// decimals of a setting that has the value already stay.
     pub fn with(&self, field: Field, value: u32) -> Option<Self> {
-        let (_, at) = find_number(&self.message, field as u32)?;
+        if self.get(field)? == value {
+            return Some(self.clone());
+        }
+        let (at, bytes) = match self.find_setting(field)? {
+            Content::Number(_, at) => (at, number_bytes(value)),
+            Content::Decimal(_, at) => (at, (value as f32).to_le_bytes().to_vec()),
+            _ => return None,
+        };
         let mut message = self.message.clone();
-        message.splice(at, number_bytes(value));
+        message.splice(at, bytes);
         Some(Self {
             message,
             number: self.number,
@@ -353,7 +338,7 @@ impl Profile {
     }
 }
 
-/// The versions of the base, from the answer to
+/// The versions of the device, from the answer to
 /// [`ReadVersions`](crate::protocol::Command::ReadVersions).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Versions {
@@ -361,7 +346,7 @@ pub struct Versions {
     pub firmware: Version,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     pub major: u32,
     pub minor: u32,
@@ -395,6 +380,10 @@ impl Versions {
 mod tests {
     use super::*;
 
+    const ROTATION: Field = Field::new(3);
+    const SMOOTHING: Field = Field::new(7);
+    const DAMPING: Field = Field::new(8);
+
     /// Profile 4, "Test": 900° (two bytes), an unknown text, damping 10, torque limit 12, an
     /// unknown number of type float.
     const MESSAGE: &[u8] = &[
@@ -415,32 +404,45 @@ mod tests {
         let p = profile();
         assert_eq!(p.number(), ProfileNumber(4));
         assert_eq!(p.name(), "Test");
-        assert_eq!(p.get(Field::RotationDegrees), Some(900));
-        assert_eq!(p.get(Field::Damping), Some(10));
-        assert_eq!(p.get(Field::Smoothing), None);
-        assert_eq!(p.torque_limit_nm(), Some(12));
+        assert_eq!(p.get(ROTATION), Some(900));
+        assert_eq!(p.get(DAMPING), Some(10));
+        assert_eq!(p.get(SMOOTHING), None);
     }
 
     #[test]
     fn a_change_keeps_everything_else() {
-        let p = profile().with(Field::Damping, 11).unwrap();
+        let p = profile().with(DAMPING, 11).unwrap();
         let mut expected = MESSAGE.to_vec();
         expected[19] = 11;
         assert_eq!(p.message(), expected);
         // A value with another length: 900 is two bytes, 100 is one.
-        let p = profile().with(Field::RotationDegrees, 100).unwrap();
+        let p = profile().with(ROTATION, 100).unwrap();
         assert_eq!(p.message().len(), MESSAGE.len() - 1);
-        assert_eq!(p.get(Field::RotationDegrees), Some(100));
-        assert_eq!(p.get(Field::Damping), Some(10));
-        assert_eq!(
-            p.with(Field::RotationDegrees, 900).unwrap().message(),
-            MESSAGE
-        );
+        assert_eq!(p.get(ROTATION), Some(100));
+        assert_eq!(p.get(DAMPING), Some(10));
+        assert_eq!(p.with(ROTATION, 900).unwrap().message(), MESSAGE);
+    }
+
+    /// The last setting of the message is 1.0.
+    #[test]
+    fn a_setting_with_decimals() {
+        const DECIMAL: Field = Field::new(102);
+        let p = profile();
+        assert_eq!(p.get(DECIMAL), Some(1));
+        let p = p.with(DECIMAL, 33).unwrap();
+        assert_eq!(p.get(DECIMAL), Some(33));
+        assert_eq!(p.message().len(), MESSAGE.len());
+        assert!(p.message().ends_with(&33f32.to_le_bytes()));
+        assert_eq!(p.get(DAMPING), Some(10));
+
+        let message = [&MESSAGE[..MESSAGE.len() - 4], &33.4f32.to_le_bytes()].concat();
+        let p = Profile::parse(message.clone()).unwrap();
+        assert_eq!(p.with(DECIMAL, 33).unwrap().message(), message);
     }
 
     #[test]
     fn a_setting_the_firmware_does_not_have_is_not_added() {
-        assert_eq!(profile().with(Field::Smoothing, 1), None);
+        assert_eq!(profile().with(SMOOTHING, 1), None);
     }
 
     #[test]

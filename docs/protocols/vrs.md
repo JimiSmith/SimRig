@@ -1,9 +1,13 @@
-# VRS DirectForce Pro: the settings protocol
+# VRS DirectForce Pro and R295: the settings protocol
 
-How a VRS DirectForce Pro base gives and takes its settings. VRS does not document it: this comes
-from reading a base (`0483:a355`, hardware 4.0, firmware and bootloader 1.27) and from studying how
-the official app, VRS One 1.0.15.6, talks to it. The `vrs` plugin uses it (`plugins/vrs/src`:
-`protocol.rs`, `profile.rs`, `control.rs`, `settings.rs`).
+How a VRS DirectForce Pro base and an R295 rim give and take their settings. VRS does not document
+it: this comes from reading a base (`0483:a355`, hardware 4.0, firmware and bootloader 1.27) and a
+rim (`0483:a44c`, hardware 3.0, firmware and bootloader 1.9), and from studying how the official
+app, VRS One 1.0.15.6, talks to them. The `vrs` plugin uses it (`plugins/vrs/src`: `protocol.rs`,
+`profile.rs`, `control.rs`, `base.rs`, `rim.rs`).
+
+The rest of this page is about the base. The rim does the same, with the schema and the settings
+[below](#the-r295).
 
 Each part says how sure it is:
 
@@ -168,9 +172,44 @@ only in the legacy mode, 31 to 37 only in the advanced one, none of them in the 
   milliseconds, the rest is not decoded.
 - Older firmware. The app also has an older way, on reports `0x64` and `0x65`.
 
-## Other VRS devices
+## The R295
 
-The pedals (`0483:a3be`) and the R295 (`0483:a44c`) have the same report `0x66`, and the app reads
-them with the same code. From the app, their settings need firmware 1.12 (pedals) and 1.9 (R295),
-and the pedals keep in their calibration which port is the clutch, the brake and the throttle
-(`clutch_channel`, `brake_channel`, `throttle_channel`). SimRig has read neither.
+Report `0x66` is there too, and the lock, the reads and `0x06` work as on the base (confirmed). The
+app reads no settings from a firmware older than 1.9. A new rim has one profile of at most 100,
+named "Default". The schema is a file named `SimButtonPlate.proto`. Its settings (confirmed on
+firmware 1.9):
+
+| Number | Setting | Values | In SimRig |
+|---|---|---|---|
+| 2, 4 | `xTopDeadzone`, `xBottomDeadzone` | 5 to 49 | custom: the left clutch paddle |
+| 3, 5 | `yTopDeadzone`, `yBottomDeadzone` | 5 to 49 | custom: the right clutch paddle |
+| 6 | `analogInputMode` | dual clutch, throttle and brake | `analog_paddle_mode` |
+| 7 | `masterClutch` | left, right | custom |
+| 8 | `clutchBitePoint` | 0 to 100, float | custom; only the dual clutch uses it |
+| 9, 10, 16 | `rotarySwitchModeLeft`, `rotarySwitchModeRight`, `rotarySwitchModeCenter` | encoder, 12 positions, 12 positions pulsed | custom |
+| 11 | `encoderPulseWidth` | 22.5, 30, 60, 90, 120, 150, 180, 210 ms | custom |
+| 12 | `shiftersAttackPoint` | 0 to 100, float | custom |
+| 13 | `shiftersHysteresis` | 10 to 40, float | custom |
+| 14 | `ledBrightness` | 0 to 100 | `led_brightness` |
+| 15 | `configByte` | not known; the app hides it | none |
+| 17, 18 | `AltKey1`, `AltKey2` | 0 to 25 | custom; 0 is off |
+
+What they do is in the manual of the rim, but for the alt keys: the app says that a button held
+changes what the others give, for up to 128 inputs. The app rounds the three floats to whole
+numbers.
+
+The rim keeps the attack point half the hysteresis away from 0 and from 100: with a hysteresis of
+40, an attack point of 0 was 20 when read back, and one of 100 was 80.
+
+The schema also has the clutch and shifter calibration, counters of how much each control was used,
+and `Commands` that light the LEDs (`0x0f`, from the app). SimRig has tried none of them.
+
+Not tried yet on a rim: `0x03`, `0x05` and another profile. Not known: what `configByte` means, and
+which button each number of an alt key is.
+
+## The pedals
+
+The pedals (`0483:a3be`) have the same report, and the app reads them with the same code. From the
+app, their settings need firmware 1.12, and they keep in their calibration which port is the clutch,
+the brake and the throttle (`clutch_channel`, `brake_channel`, `throttle_channel`). SimRig has not
+read them.

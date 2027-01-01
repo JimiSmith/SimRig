@@ -1,5 +1,5 @@
 //! One VRS device attached to the plugin: its HID device (inputs, and the forces of a base, through
-//! the kernel) and the settings of a base.
+//! the kernel) and its own settings.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -8,8 +8,9 @@ use std::rc::Rc;
 use simrig_plugin_kit::device::{Binding, HasHid, HidDevice};
 use simrig_plugin_sdk::prelude::*;
 
-use crate::base_settings::BaseSettings;
+use crate::device_settings::DeviceSettings;
 use crate::models::{Kind, Model, VENDOR};
+use crate::settings::Place;
 
 const UNBOUND: &str = "The device has no HID driver bound: plug it in again.";
 /// The steering axis of the base, `ABS_X`.
@@ -18,8 +19,8 @@ const STEERING: u16 = 0;
 pub struct VrsDevice {
     pub hid: HidDevice,
     pub model: Model,
-    /// A base's.
-    pub settings: Option<BaseSettings>,
+    /// For a device whose settings SimRig can change.
+    pub settings: Option<DeviceSettings>,
 }
 
 pub type Shared = Rc<RefCell<VrsDevice>>;
@@ -44,7 +45,9 @@ impl VrsDevice {
         };
         let key = format!("{VENDOR:04x}-{:04x}", model.pid);
         let is_base = model.kind == Kind::Base;
-        let settings = is_base.then(|| BaseSettings::new(usb.clone()));
+        let settings = model
+            .schema
+            .map(|schema| DeviceSettings::new(usb.clone(), schema));
         let steering = is_base.then_some(STEERING);
         let hid = HidDevice::new(id, usb, binding, config, &key, steering);
         Self {
@@ -59,6 +62,18 @@ impl VrsDevice {
         self.hid.refresh();
         if let Some(settings) = &mut self.settings {
             settings.retry();
+        }
+    }
+
+    pub fn get_settings(&mut self) -> Result<&mut DeviceSettings> {
+        self.settings.as_mut().ok_or_else(Error::unsupported)
+    }
+
+    /// A standard parameter, if it is one of the settings of the device.
+    pub fn get_spec(&mut self, place: Place) -> Support<ParamSpec> {
+        match &mut self.settings {
+            Some(settings) => settings.get_spec(place),
+            None => Support::not_in_driver(),
         }
     }
 

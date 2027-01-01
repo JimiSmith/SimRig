@@ -13,9 +13,11 @@ use simrig_model::{
     ComponentKind, ControlKind, CustomParam, ParamType, Persistence, ProcedureState, RimShape,
     Value,
 };
-use simrig_plugin_vrs::control::{FAKE_BASE, fault};
+use simrig_plugin_vrs::base::*;
+use simrig_plugin_vrs::control::{FAKE_DEVICE, fault};
 use simrig_plugin_vrs::models::{MODELS, VENDOR};
-use simrig_plugin_vrs::profile::{Field, Profile, SIMRIG_PROFILE};
+use simrig_plugin_vrs::profile::{Profile, ProfileNumber, SIMRIG_PROFILE};
+use simrig_plugin_vrs::{base, rim};
 
 fn env(name: &str) -> PluginEnv {
     PluginEnv::new(
@@ -80,54 +82,18 @@ fn format_line(name: &str, bytes: &[u8]) -> String {
     format!("{name}{hex}\n")
 }
 
-/// A base plugged in, a quarter turn to the right.
-struct Base {
+/// A device plugged in, with its settings in the file of a fake one.
+struct Fake {
     env: PluginEnv,
     hid: PathBuf,
+    usb: &'static str,
+    /// The end of the address of its component.
+    component: &'static str,
 }
 
-impl Base {
-    fn plug(name: &str) -> Self {
-        let env = env(name);
-        let hid = env.plug(
-            "1-8",
-            VENDOR,
-            0xa355,
-            "VRS DirectForce Pro Wheel Base",
-            "1-8:1.0/0003:0483:A355.0007",
-            Some("hid-universal-pidff"),
-        );
-        env.input(&hid, "abs 0 49151 0 65535\nff gain autocenter\n");
-        Self { env, hid }
-    }
-
-    /// Uses the profile of SimRig, number 4 of 0 to 6.
-    fn with_settings(name: &str, firmware_minor: u8, values: &[(u32, u32)]) -> Self {
-        Self::with_profile(name, SIMRIG_PROFILE, firmware_minor, values)
-    }
-
-    /// The profile in use has this name.
-    fn with_profile(
-        name: &str,
-        profile_name: &str,
-        firmware_minor: u8,
-        values: &[(u32, u32)],
-    ) -> Self {
-        let base = Self::plug(name);
-        base.set_lines(&[
-            (
-                "versions",
-                &[0x0a, 2, 8, 4, 0x12, 4, 8, 1, 0x10, firmware_minor],
-            ),
-            ("header", &[8, 7, 0x10, 4, 0x18, 100]),
-            ("profile-4", &profile(4, profile_name, values)),
-            ("profile-6", &profile(6, "Last", &[(3, 900), (8, 20)])),
-        ]);
-        base
-    }
-
+impl Fake {
     fn file(&self) -> PathBuf {
-        self.env.root.join("usb/1-8").join(FAKE_BASE)
+        self.env.root.join("usb").join(self.usb).join(FAKE_DEVICE)
     }
 
     fn set_lines(&self, lines: &[(&str, &[u8])]) {
@@ -138,21 +104,21 @@ impl Base {
         fs::write(self.file(), text).unwrap();
     }
 
-    /// Adds a line to the fake base, or changes one, as another program would.
+    /// Adds a line to the fake device, or changes one, as another program would.
     fn set_line(&self, name: &str, bytes: &[u8]) {
         self.remove_line(name);
         let text = fs::read_to_string(self.file()).unwrap();
         fs::write(self.file(), text + &format_line(name, bytes)).unwrap();
     }
 
-    /// A line of the fake base.
+    /// A line of the fake device.
     fn line(&self, name: &str) -> Option<String> {
         let text = fs::read_to_string(self.file()).unwrap();
         let mut lines = text.lines().filter_map(|line| line.split_once(' '));
         lines.find(|(n, _)| *n == name).map(|(_, c)| c.to_string())
     }
 
-    /// A profile of the fake base: `profile-4`, or `saved-profile-4` for the one in its memory.
+    /// A profile of the fake device: `profile-4`, or `saved-profile-4` for the one in its memory.
     fn profile(&self, name: &str) -> Option<Profile> {
         let line = self.line(name)?;
         let bytes = line.split(' ').map(|b| u8::from_str_radix(b, 16).unwrap());
@@ -168,10 +134,102 @@ impl Base {
 
     fn start(&self) -> (Host, String) {
         let mut host = self.env.start();
-        until(&mut host, "base", |h| !h.components().is_empty());
-        let address = host.find("base").unwrap().address.clone();
+        until(&mut host, self.component, |h| !h.components().is_empty());
+        let address = host.find(self.component).unwrap().address.clone();
         (host, address)
     }
+}
+
+/// A base plugged in, a quarter turn to the right.
+fn plug_base(name: &str) -> Fake {
+    let env = env(name);
+    let hid = env.plug(
+        "1-8",
+        VENDOR,
+        base::PRODUCT,
+        "VRS DirectForce Pro Wheel Base",
+        "1-8:1.0/0003:0483:A355.0007",
+        Some("hid-universal-pidff"),
+    );
+    env.input(&hid, "abs 0 49151 0 65535\nff gain autocenter\n");
+    Fake {
+        env,
+        hid,
+        usb: "1-8",
+        component: "base",
+    }
+}
+
+/// A base that uses the profile of SimRig, number 4 of 0 to 6.
+fn plug_base_with_settings(name: &str, firmware_minor: u8, values: &[(u32, u32)]) -> Fake {
+    plug_base_with_profile(name, SIMRIG_PROFILE, firmware_minor, values)
+}
+
+/// A base whose profile in use has this name.
+fn plug_base_with_profile(
+    name: &str,
+    profile_name: &str,
+    firmware_minor: u8,
+    values: &[(u32, u32)],
+) -> Fake {
+    let base = plug_base(name);
+    base.set_lines(&[
+        (
+            "versions",
+            &[0x0a, 2, 8, 4, 0x12, 4, 8, 1, 0x10, firmware_minor],
+        ),
+        ("header", &[8, 7, 0x10, 4, 0x18, 100]),
+        ("profile-4", &profile(4, profile_name, values)),
+        ("profile-6", &profile(6, "Last", &[(3, 900), (8, 20)])),
+    ]);
+    base
+}
+
+/// The profile of a new R295.
+const RIM_PROFILE: &[u8] = &[
+    0x0a, 9, 0x12, 7, b'D', b'e', b'f', b'a', b'u', b'l', b't', // the header
+    0x10, 5, 0x18, 5, 0x20, 5, 0x28, 5, // the dead zones
+    0x30, 0, 0x38, 1, // dual clutch, the right one is the master
+    0x45, 0, 0, 0x48, 0x42, // the bite point, 50.0
+    0x48, 0, 0x50, 0, 0x58, 1, // the left and right rotary, the pulse width
+    0x65, 0, 0, 0xf0, 0x41, // the attack point, 30.0
+    0x6d, 0, 0, 0x20, 0x41, // the hysteresis, 10.0
+    0x70, 10, 0x78, 0, 0x80, 1, 1, // the brightness, a byte, the center rotary
+    0x88, 1, 0, 0x90, 1, 0, // the alt buttons
+];
+
+/// An R295 as it is new, with its clutch pulled.
+fn plug_rim(name: &str, firmware_minor: u8) -> Fake {
+    let env = env(name);
+    let hid = env.plug(
+        "1-9",
+        VENDOR,
+        rim::PRODUCT,
+        "VRS R295 [USB]",
+        "1-9:1.0/0003:0483:A44C.0008",
+        Some("hid-generic"),
+    );
+    // Buttons of both ranges: BTN_JOYSTICK and BTN_TRIGGER_HAPPY.
+    env.input(
+        &hid,
+        "abs 0 65535 0 65535\nabs 1 0 0 65535\nkey 288 0\nkey 704 1\n",
+    );
+    let rim = Fake {
+        env,
+        hid,
+        usb: "1-9",
+        component: "wheel",
+    };
+    rim.set_lines(&[
+        (
+            "versions",
+            &[0x0a, 2, 8, 3, 0x12, 4, 8, 1, 0x10, firmware_minor],
+        ),
+        // One profile, number 0: as in a message of the real one, the 0 is left out.
+        ("header", &[8, 1, 0x18, 100, 0x20, 1]),
+        ("profile-0", RIM_PROFILE),
+    ]);
+    rim
 }
 
 fn custom(host: &mut Host, address: &str, id: &str) -> CustomParam {
@@ -189,7 +247,7 @@ fn custom_reason(host: &mut Host, address: &str, id: &str) -> String {
 
 #[test]
 fn a_base_and_its_settings() {
-    let base = Base::with_settings("base", 27, VALUES);
+    let base = plug_base_with_settings("base", 27, VALUES);
     let (mut host, address) = base.start();
     // VRS rims are USB devices of their own: the base gives none.
     assert_eq!(host.components().len(), 1);
@@ -235,7 +293,7 @@ fn a_base_and_its_settings() {
 
 #[test]
 fn a_change_is_live_and_saved_only_when_asked() {
-    let base = Base::with_settings("change", 27, VALUES);
+    let base = plug_base_with_settings("change", 27, VALUES);
     let (mut host, address) = base.start();
     let before = base.profile("profile-4").unwrap();
 
@@ -251,10 +309,10 @@ fn a_change_is_live_and_saved_only_when_asked() {
     // What is not changed stays as it was, the torque limit too. The base narrows the software end
     // stop with the rotation.
     let expected = before
-        .with(Field::RotationDegrees, 540)
-        .and_then(|p| p.with(Field::SoftEndStopDegrees, 540))
-        .and_then(|p| p.with(Field::DampingOverride, 1))
-        .and_then(|p| p.with(Field::IsSoftEndStopEnabled, 1));
+        .with(ROTATION_DEGREES, 540)
+        .and_then(|p| p.with(SOFT_END_STOP_DEGREES, 540))
+        .and_then(|p| p.with(DAMPING_OVERRIDE, 1))
+        .and_then(|p| p.with(IS_SOFT_END_STOP_ENABLED, 1));
     assert_eq!(base.profile("profile-4"), expected);
     assert_eq!(base.line("saved-profile-4"), None);
     // The angle follows the new rotation at once.
@@ -279,7 +337,7 @@ fn a_change_is_live_and_saved_only_when_asked() {
 /// The memory wears: a base that does not confirm a save gets it once, not once per setting.
 #[test]
 fn a_save_without_an_answer_is_not_sent_again() {
-    let base = Base::with_settings("silent", 27, VALUES);
+    let base = plug_base_with_settings("silent", 27, VALUES);
     let (mut host, address) = base.start();
     host.set(&address, "rotation", Value::Float(540.0)).unwrap();
     host.set(&address, "natural_damper", Value::Float(20.0))
@@ -295,7 +353,7 @@ fn a_save_without_an_answer_is_not_sent_again() {
 /// Nothing was written: the next try goes to the base.
 #[test]
 fn a_save_refused_by_another_program_can_be_tried_again() {
-    let base = Base::with_settings("busy", 27, VALUES);
+    let base = plug_base_with_settings("busy", 27, VALUES);
     let (mut host, address) = base.start();
     let free = fs::read_to_string(base.file()).unwrap();
     base.set_line(fault::HELD, &[]);
@@ -309,18 +367,18 @@ fn a_save_refused_by_another_program_can_be_tried_again() {
 /// The same value is written again when another program saved a different one in between.
 #[test]
 fn a_save_after_another_program_is_not_skipped() {
-    let base = Base::with_settings("between", 27, VALUES);
+    let base = plug_base_with_settings("between", 27, VALUES);
     let (mut host, address) = base.start();
     let mut save_strength = |strength: f64| {
         host.set(&address, "ffb_strength", Value::Float(strength))
             .unwrap();
         host.save(&address, "ffb_strength").unwrap();
         let saved = base.profile("saved-profile-4").unwrap();
-        saved.get(Field::FfbForce)
+        saved.get(FFB_FORCE)
     };
     assert_eq!(save_strength(40.0), Some(40));
     let other = base.profile("profile-4").unwrap();
-    let other = other.with(Field::FfbForce, 100).unwrap();
+    let other = other.with(FFB_FORCE, 100).unwrap();
     base.set_line("profile-4", other.message());
     base.set_line("saved-profile-4", other.message());
     assert_eq!(save_strength(40.0), Some(40));
@@ -329,7 +387,7 @@ fn a_save_after_another_program_is_not_skipped() {
 
 #[test]
 fn each_filter_mode_has_its_settings() {
-    let base = Base::with_settings("filter", 27, VALUES);
+    let base = plug_base_with_settings("filter", 27, VALUES);
     let (mut host, address) = base.start();
     let mut availability = |mode: Option<&str>| {
         if let Some(mode) = mode {
@@ -355,23 +413,23 @@ fn each_filter_mode_has_its_settings() {
     host.set(&address, "custom.slew_rate", Value::Choice("quiet".into()))
         .unwrap();
     let profile = base.profile("profile-4").unwrap();
-    assert_eq!(profile.get(Field::SlewRate), Some(2));
-    assert_eq!(profile.get(Field::LowPassCutoffFreq), Some(1000));
+    assert_eq!(profile.get(SLEW_RATE), Some(2));
+    assert_eq!(profile.get(LOW_PASS_CUTOFF_FREQ), Some(1000));
 }
 
 /// The base makes the software end stop as narrow as the rotation, and never wider again by itself.
 /// Undo and presets set the end stop before the rotation: they get both back all the same.
 #[test]
 fn the_software_end_stop_follows_the_rotation_and_comes_back() {
-    let base = Base::with_settings("end-stop", 27, VALUES);
+    let base = plug_base_with_settings("end-stop", 27, VALUES);
     let (mut host, address) = base.start();
     let end_stop = "custom.soft_end_stop_rotation";
     let mut set = |item: &str, degrees: f64| {
         host.set(&address, item, Value::Float(degrees)).unwrap();
         let profile = base.profile("profile-4").unwrap();
         (
-            profile.get(Field::RotationDegrees).unwrap(),
-            profile.get(Field::SoftEndStopDegrees).unwrap(),
+            profile.get(ROTATION_DEGREES).unwrap(),
+            profile.get(SOFT_END_STOP_DEGREES).unwrap(),
         )
     };
     assert_eq!(set("rotation", 540.0), (540, 540));
@@ -418,7 +476,7 @@ fn copy_profile(host: &mut Host, target: &Target, label: &str, source: Option<&s
 /// The profiles of the user are not changed: SimRig asks for one of its own, a copy.
 #[test]
 fn a_base_gets_a_profile_of_simrig() {
-    let base = Base::with_profile("add", "Mine", 27, VALUES);
+    let base = plug_base_with_profile("add", "Mine", 27, VALUES);
     let (mut host, address) = base.start();
     let before = fs::read_to_string(base.file()).unwrap();
     for item in ["rotation", "ffb_strength"] {
@@ -454,7 +512,7 @@ fn a_base_gets_a_profile_of_simrig() {
     for name in ["profile-7", "saved-profile-7"] {
         let own = base.profile(name).unwrap();
         assert!(own.is_simrig_profile());
-        assert_eq!(own.get(Field::RotationDegrees), Some(540));
+        assert_eq!(own.get(ROTATION_DEGREES), Some(540));
     }
     for name in ["profile-4", "profile-6"] {
         assert!(before.contains(&format!("{name} {}\n", base.line(name).unwrap())));
@@ -467,7 +525,7 @@ fn a_base_gets_a_profile_of_simrig() {
 /// Another copy replaces the settings, and what was meant before it is forgotten.
 #[test]
 fn a_profile_can_be_copied_again() {
-    let base = Base::with_settings("copy", 27, VALUES);
+    let base = plug_base_with_settings("copy", 27, VALUES);
     let other = [(3, 540), (8, 33), (22, 540)];
     base.set_line("profile-2", &profile(2, "Other", &other));
     let (mut host, address) = base.start();
@@ -483,9 +541,9 @@ fn a_profile_can_be_copied_again() {
         .unwrap();
     let own = base.profile("profile-4").unwrap();
     assert!(own.is_simrig_profile());
-    assert_eq!(own.get(Field::Damping), Some(33));
-    assert_eq!(own.get(Field::RotationDegrees), Some(1080));
-    assert_eq!(own.get(Field::SoftEndStopDegrees), Some(540));
+    assert_eq!(own.get(DAMPING), Some(33));
+    assert_eq!(own.get(ROTATION_DEGREES), Some(1080));
+    assert_eq!(own.get(SOFT_END_STOP_DEGREES), Some(540));
     let source = base.profile("profile-2").unwrap();
     assert_eq!(source.message(), profile(2, "Other", &other));
 }
@@ -494,7 +552,7 @@ fn a_profile_can_be_copied_again() {
 #[test]
 fn the_simrig_profile_is_chosen_at_the_start_only() {
     const OTHER: &[u8] = &[8, 7, 0x10, 6, 0x18, 100];
-    let base = Base::with_settings("choice", 27, VALUES);
+    let base = plug_base_with_settings("choice", 27, VALUES);
     base.set_line("header", OTHER);
     let header = |name: &str| base.line(name).unwrap();
     let (mut host, address) = base.start();
@@ -546,7 +604,7 @@ fn wait_for_settings(host: &mut Host, address: &str) {
 /// The base got the choice and did not confirm it: its memory is not written again and again.
 #[test]
 fn an_unconfirmed_choice_is_not_repeated() {
-    let base = Base::with_settings("unconfirmed", 27, VALUES);
+    let base = plug_base_with_settings("unconfirmed", 27, VALUES);
     base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
     base.set_line(fault::SILENT, &[]);
     let (mut host, address) = base.start();
@@ -563,7 +621,7 @@ fn an_unconfirmed_choice_is_not_repeated() {
 #[test]
 fn a_failed_choice_is_not_repeated() {
     for fault in [fault::REFUSES_HEADER, fault::MUTE] {
-        let base = Base::with_settings("failed", 27, VALUES);
+        let base = plug_base_with_settings("failed", 27, VALUES);
         base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
         base.set_line(fault, &[]);
         let (mut host, address) = base.start();
@@ -583,7 +641,7 @@ fn a_failed_choice_is_not_repeated() {
 /// what to do. The base is in the app all the same, so the start did not take too long.
 #[test]
 fn a_base_that_stops_halfway_is_left_alone() {
-    let base = Base::with_settings("stops", 27, VALUES);
+    let base = plug_base_with_settings("stops", 27, VALUES);
     base.set_line("header", &[8, 7, 0x10, 6, 0x18, 100]);
     base.set_line(fault::STOPS, &[]);
     let (mut host, address) = base.start();
@@ -592,7 +650,7 @@ fn a_base_that_stops_halfway_is_left_alone() {
 
 #[test]
 fn a_base_that_stops_in_a_copy_is_left_alone() {
-    let base = Base::with_profile("copy-stops", "Mine", 27, VALUES);
+    let base = plug_base_with_profile("copy-stops", "Mine", 27, VALUES);
     let (mut host, address) = base.start();
     let target = Target::Component(address.clone());
     let (session, state) = host.start_procedure(&target, "set-up-profile").unwrap();
@@ -610,7 +668,7 @@ fn a_base_that_stops_in_a_copy_is_left_alone() {
 }
 
 /// The base stopped halfway, and answers again.
-fn check_base_is_left_alone(base: &Base, host: &mut Host, address: &str) {
+fn check_base_is_left_alone(base: &Fake, host: &mut Host, address: &str) {
     base.remove_line(fault::STOPS);
     base.remove_line(fault::STOPPED);
     let before = fs::read_to_string(base.file()).unwrap();
@@ -628,7 +686,7 @@ fn check_base_is_left_alone(base: &Base, host: &mut Host, address: &str) {
 /// The torque limit is shown, and nothing can change it.
 #[test]
 fn the_torque_limit_is_only_shown() {
-    let base = Base::with_settings("torque", 27, VALUES);
+    let base = plug_base_with_settings("torque", 27, VALUES);
     let (mut host, address) = base.start();
     let limit = custom(&mut host, &address, "torque_limit");
     assert_eq!(limit.value, Value::Float(12.0));
@@ -637,13 +695,13 @@ fn the_torque_limit_is_only_shown() {
     let set = host.set(&address, "custom.torque_limit", Value::Float(20.0));
     assert!(set.is_err());
     let profile = base.profile("profile-4").unwrap();
-    assert_eq!(profile.torque_limit_nm(), Some(12));
+    assert_eq!(profile.get(TORQUE_UPPER_BOUND), Some(12));
 }
 
 #[test]
 fn another_firmware_is_marked_and_can_have_fewer_settings() {
     let without_filter: Vec<(u32, u32)> = VALUES.iter().copied().filter(|v| v.0 < 30).collect();
-    let base = Base::with_settings("firmware", 20, &without_filter);
+    let base = plug_base_with_settings("firmware", 20, &without_filter);
     let (mut host, address) = base.start();
     let caveat = host.param(&address, "rotation").unwrap().caveat.unwrap();
     assert!(caveat.explain().contains("this base has 1.20"));
@@ -656,7 +714,7 @@ fn another_firmware_is_marked_and_can_have_fewer_settings() {
 /// While VRS One holds the base there are no settings, and they come back after it.
 #[test]
 fn a_base_held_by_another_program() {
-    let base = Base::with_settings("held", 27, VALUES);
+    let base = plug_base_with_settings("held", 27, VALUES);
     let free = fs::read_to_string(base.file()).unwrap();
     // Another profile is chosen: SimRig's is, once the base is free.
     let free = free.replace("header 08 07 10 04", "header 08 07 10 06");
@@ -689,7 +747,7 @@ fn a_base_held_by_another_program() {
 /// The strength of a base whose firmware is too old for the settings goes through the driver.
 #[test]
 fn a_firmware_without_settings_still_has_a_strength() {
-    let base = Base::plug("old");
+    let base = plug_base("old");
     fs::create_dir_all(base.hid.join("hidraw/hidraw7")).unwrap();
     fs::write(base.hid.join("report_descriptor"), [0x85, 0x01]).unwrap();
     let (mut host, address) = base.start();
@@ -706,7 +764,7 @@ fn a_firmware_without_settings_still_has_a_strength() {
 
 #[test]
 fn a_base_without_a_settings_interface_still_works() {
-    let base = Base::plug("plain");
+    let base = plug_base("plain");
     let (mut host, address) = base.start();
     assert!(reason(&mut host, &address, "rotation").contains("no settings interface"));
     assert!(reason(&mut host, &address, "test_effect").is_empty());
@@ -721,7 +779,7 @@ fn a_base_without_a_settings_interface_still_works() {
 /// The input node is there but does not open: the reason is that, not the driver.
 #[test]
 fn a_base_that_does_not_open_says_why() {
-    let base = Base::plug("denied");
+    let base = plug_base("denied");
     fs::remove_file(base.hid.join("simrig-fake-input")).unwrap();
     let (mut host, address) = base.start();
     let why = reason(&mut host, &address, "angle");
@@ -779,21 +837,8 @@ fn another_device_with_the_vendor_id_is_not_taken() {
 /// The VRS R295 on its own USB: a rim with buttons and one clutch axis, and no pedals.
 #[test]
 fn a_vrs_r295_is_a_steering_wheel_only() {
-    let env = env("r295");
-    let hid = env.plug(
-        "1-9",
-        0x0483,
-        0xa44c,
-        "VRS R295 [USB]",
-        "1-9:1.0/0003:0483:A44C.0008",
-        Some("hid-generic"),
-    );
-    // Buttons of both ranges: BTN_JOYSTICK and BTN_TRIGGER_HAPPY.
-    env.input(
-        &hid,
-        "abs 0 65535 0 65535\nabs 1 0 0 65535\nkey 288 0\nkey 704 1\n",
-    );
-    let mut host = env.start();
+    let rim = plug_rim("r295", 9);
+    let mut host = rim.env.start();
     until(&mut host, "rim", |h| !h.components().is_empty());
     assert_eq!(host.components().len(), 1);
     let rim = host.components()[0].clone();
@@ -830,13 +875,188 @@ fn a_vrs_r295_is_a_steering_wheel_only() {
     );
 
     // Its axes are never pedals: nothing offers to map them.
-    assert!(rim.description.procedures.is_empty());
     let target = Target::Device {
         plugin: "vrs".into(),
         device: "usb-0483-a44c".into(),
     };
-    assert!(host.procedures(&target).unwrap().is_empty());
+    for procedures in [
+        rim.description.procedures,
+        host.procedures(&target).unwrap(),
+    ] {
+        let ids: Vec<&str> = procedures.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["set-up-profile"]);
+    }
     assert!(host.start_procedure(&target, "map-pedals").is_err());
+}
+
+/// The rim gets a profile of SimRig, and the one of the user stays as it is.
+#[test]
+fn a_rim_gets_a_profile_of_simrig() {
+    let rim = plug_rim("rim-add", 9);
+    let (mut host, address) = rim.start();
+    let why = reason(&mut host, &address, "led_brightness");
+    assert!(why.contains("a SimRig profile in the rim"), "{why}");
+    let why = custom_reason(&mut host, &address, "master_clutch");
+    assert!(why.contains("Set up the SimRig profile"), "{why}");
+
+    let target = Target::Component(address.clone());
+    let message = copy_profile(&mut host, &target, "Set up the SimRig profile", None);
+    assert!(message.contains("The rim uses"), "{message}");
+    assert_eq!(
+        rim.line("header").as_deref(),
+        Some("08 02 10 01 18 64 20 01")
+    );
+    assert_eq!(rim.line("saved-header"), rim.line("header"));
+    assert_eq!(rim.profile("profile-0").unwrap().message(), RIM_PROFILE);
+    assert_eq!(rim.line("saved-profile-0"), None);
+    let own = rim.profile("saved-profile-1").unwrap();
+    assert!(own.is_simrig_profile());
+    assert!(own.message().ends_with(&RIM_PROFILE[11..]));
+}
+
+/// A rim that uses a profile of SimRig already.
+fn plug_rim_with_settings(name: &str) -> Fake {
+    let rim = plug_rim(name, 9);
+    let own = Profile::parse(RIM_PROFILE.to_vec()).unwrap();
+    let number = ProfileNumber::parse(&[8, 1]).unwrap();
+    let own = own.to_simrig_profile(number).unwrap();
+    rim.set_line("profile-1", own.message());
+    rim.set_line("header", &[8, 2, 0x10, 1, 0x18, 100, 0x20, 1]);
+    rim
+}
+
+#[test]
+fn a_rim_and_its_settings() {
+    let rim = plug_rim_with_settings("rim-settings");
+    let (mut host, address) = rim.start();
+    let mode = host.param(&address, "analog_paddle_mode").unwrap();
+    assert_eq!(mode.value, Value::Choice("dual".into()));
+    assert!(mode.caveat.is_none());
+    let brightness = host.param(&address, "led_brightness").unwrap();
+    assert_eq!(brightness.value, Value::Float(10.0));
+    let choice = |id: &str| Value::Choice(id.into());
+    for (id, value) in [
+        ("master_clutch", choice("right")),
+        ("clutch_bite_point", Value::Float(50.0)),
+        ("left_top_deadzone", Value::Float(5.0)),
+        ("shifter_attack_point", Value::Float(30.0)),
+        ("shifter_hysteresis", Value::Float(10.0)),
+        ("left_rotary_mode", choice("encoder")),
+        ("center_rotary_mode", choice("positions")),
+        ("encoder_pulse_width", choice("30")),
+        ("alt_button_1", Value::Float(0.0)),
+    ] {
+        assert_eq!(custom(&mut host, &address, id).value, value, "{id}");
+        assert!(custom_reason(&mut host, &address, id).is_empty(), "{id}");
+    }
+
+    for (id, is_partial) in [
+        ("alt_button_1", true),
+        ("alt_button_2", true),
+        ("master_clutch", false),
+    ] {
+        let caveat = custom(&mut host, &address, id).caveat;
+        let is_marked = caveat.is_some_and(|c| c.explain().contains("80 of the 128"));
+        assert_eq!(is_marked, is_partial, "{id}");
+    }
+
+    let before = rim.profile("profile-1").unwrap();
+    for (item, value) in [
+        ("led_brightness", Value::Float(60.0)),
+        ("custom.clutch_bite_point", Value::Float(35.0)),
+        ("custom.right_rotary_mode", choice("pulsed_positions")),
+        ("custom.alt_button_2", Value::Float(25.0)),
+    ] {
+        host.set(&address, item, value).unwrap();
+    }
+    let expected = before
+        .with(rim::LED_BRIGHTNESS, 60)
+        .and_then(|p| p.with(rim::CLUTCH_BITE_POINT, 35))
+        .and_then(|p| p.with(rim::ROTARY_SWITCH_MODE_RIGHT, 2))
+        .and_then(|p| p.with(rim::ALT_KEY_2, 25));
+    assert_eq!(rim.profile("profile-1"), expected);
+    assert_eq!(rim.line("saves"), None);
+    host.save(&address, "led_brightness").unwrap();
+    assert_eq!(rim.profile("saved-profile-1"), expected);
+    assert_eq!(rim.profile("profile-0").unwrap().message(), RIM_PROFILE);
+}
+
+/// Two axes when the paddles are independent, and then no bite point.
+#[test]
+fn independent_clutches_are_two_paddles() {
+    let rim = plug_rim_with_settings("rim-paddles");
+    let (mut host, address) = rim.start();
+    let list_paddles = |host: &mut Host| -> (Vec<String>, Option<Value>) {
+        let description = host.describe(&address).unwrap();
+        let axes = description
+            .controls
+            .iter()
+            .filter(|c| c.kind == ControlKind::Axis);
+        let labels = axes.filter_map(|c| c.label.clone()).collect();
+        let mut inputs = host.read_inputs(&address).unwrap();
+        (labels, inputs.remove("analog_paddles"))
+    };
+    let (labels, values) = list_paddles(&mut host);
+    assert_eq!(labels, ["Clutch"]);
+    assert_eq!(values, Some(Value::Floats(vec![1.0])));
+
+    let mode = |id: &str| Value::Choice(id.into());
+    host.set(&address, "analog_paddle_mode", mode("independent"))
+        .unwrap();
+    let (labels, values) = list_paddles(&mut host);
+    assert_eq!(labels, ["Left clutch", "Right clutch"]);
+    assert_eq!(values, Some(Value::Floats(vec![1.0, 0.0])));
+    let why = custom_reason(&mut host, &address, "clutch_bite_point");
+    assert_eq!(why, "Available when the analog paddle mode is dual.");
+
+    host.set(&address, "analog_paddle_mode", mode("dual"))
+        .unwrap();
+    assert!(custom_reason(&mut host, &address, "clutch_bite_point").is_empty());
+}
+
+/// The rim keeps the attack point half the hysteresis away from both ends, and does not move it
+/// back by itself. Undo and presets set the attack point first: they get both back all the same.
+#[test]
+fn the_attack_point_follows_the_hysteresis_and_comes_back() {
+    let rim = plug_rim_with_settings("rim-shifters");
+    let (mut host, address) = rim.start();
+    let (attack, hysteresis) = ("custom.shifter_attack_point", "custom.shifter_hysteresis");
+    let mut set = |item: &str, percent: f64| {
+        host.set(&address, item, Value::Float(percent)).unwrap();
+        let profile = rim.profile("profile-1").unwrap();
+        (
+            profile.get(rim::SHIFTERS_ATTACK_POINT).unwrap(),
+            profile.get(rim::SHIFTERS_HYSTERESIS).unwrap(),
+        )
+    };
+    assert_eq!(set(attack, 0.0), (5, 10));
+    assert_eq!(set(hysteresis, 40.0), (20, 40));
+    assert_eq!(set(hysteresis, 10.0), (5, 10));
+    assert_eq!(set(attack, 100.0), (95, 10));
+    // An odd one: the half is rounded to the safe side.
+    assert_eq!(set(hysteresis, 11.0), (94, 11));
+    assert_eq!(set(attack, 50.0), (50, 11));
+    assert_eq!(set(hysteresis, 40.0), (50, 40));
+}
+
+/// VRS One reads no settings from an older firmware: neither does SimRig, and it writes nothing.
+#[test]
+fn a_rim_with_an_older_firmware_has_no_settings() {
+    let rim = plug_rim_with_settings("rim-old");
+    rim.set_line("versions", &[0x0a, 2, 8, 3, 0x12, 4, 8, 1, 0x10, 8]);
+    // Another profile is in use: SimRig would choose its own.
+    rim.set_line("header", &[8, 2, 0x18, 100, 0x20, 1]);
+    let before = fs::read_to_string(rim.file()).unwrap();
+    let (mut host, address) = rim.start();
+    let why = reason(&mut host, &address, "led_brightness");
+    assert!(why.contains("firmware of the rim is too old"), "{why}");
+    // The buttons and the clutch work all the same.
+    let inputs = host.read_inputs(&address).unwrap();
+    assert_eq!(
+        inputs.get("analog_paddles"),
+        Some(&Value::Floats(vec![1.0]))
+    );
+    assert_eq!(fs::read_to_string(rim.file()).unwrap(), before);
 }
 
 /// VRS pedals on their own USB: a pedal set, set up by pressing each pedal.

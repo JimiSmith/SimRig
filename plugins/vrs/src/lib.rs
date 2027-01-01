@@ -3,13 +3,15 @@
 //! settings go over a HID feature report (`docs/protocols/vrs.md`).
 
 pub mod adapter;
-pub mod base_settings;
+pub mod base;
 pub mod buttons;
 pub mod components;
 pub mod control;
 pub mod device;
+pub mod device_settings;
 pub mod models;
 pub mod profile;
 pub mod profile_setup;
 pub mod protocol;
+pub mod rim;
 pub mod settings;
