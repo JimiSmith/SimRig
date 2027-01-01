@@ -17,8 +17,19 @@ use crate::backend::{Command, ComponentView};
 use crate::format;
 use crate::ui::{ChipData, Rig, RowKind, Screen, SettingRow};
 
+/// More options are a menu: side by side they can be wider than the window.
+const MAX_SEGMENTS: usize = 4;
+
 /// Prefix of the rows that start a plugin procedure.
 pub const PROCEDURE_PREFIX: &str = "procedure:";
+
+pub fn choice_row_kind(option_count: usize) -> RowKind {
+    if option_count <= MAX_SEGMENTS {
+        RowKind::Segmented
+    } else {
+        RowKind::Choice
+    }
+}
 
 pub struct ComponentScreen {
     pub rows: Rc<VecModel<SettingRow>>,
@@ -581,7 +592,7 @@ impl App {
                 row.checked = p.value.as_bool().unwrap_or(false);
             }
             ParamType::Choice { options } => {
-                row.kind = RowKind::Segmented;
+                row.kind = choice_row_kind(options.len());
                 let current = p.value.as_str().unwrap_or_default();
                 row.selected = options
                     .iter()

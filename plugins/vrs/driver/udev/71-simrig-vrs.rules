@@ -1,7 +1,7 @@
 # Installed by SimRig: VRS devices for the logged-in user, without a password.
 
-# The base's settings, read and written through its hidraw node.
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="a355", TAG+="uaccess"
+# The settings of the base and of the R295, read and written through their hidraw nodes.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="a355|a44c", TAG+="uaccess"
 
 # Inputs and force feedback. The base has no buttons and the pedals have only three axes: udev does
 # not list the base as a joystick and takes the pedals for an accelerometer, so games would find

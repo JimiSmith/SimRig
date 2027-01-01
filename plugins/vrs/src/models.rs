@@ -2,13 +2,11 @@
 
 use simrig_plugin_sdk::model::RimShape;
 
-use crate::buttons;
+use crate::settings::Schema;
+use crate::{base, buttons, rim};
 
 /// The vendor id of STMicroelectronics, which many devices use: the product id tells them apart.
 pub const VENDOR: u16 = 0x0483;
-
-/// The product id of the base.
-pub const BASE: u16 = 0xa355;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -34,36 +32,41 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Model {
     pub pid: u16,
     pub name: &'static str,
     /// Catalog model id.
     pub model: &'static str,
     pub kind: Kind,
+    /// Its own settings, for a device whose settings SimRig can change.
+    pub schema: Option<&'static Schema>,
 }
 
 pub const MODELS: &[Model] = &[
     Model {
-        pid: BASE,
+        pid: base::PRODUCT,
         name: "VRS DirectForce Pro",
         model: "vrs/directforce-pro",
         kind: Kind::Base,
+        schema: Some(&base::SCHEMA),
     },
     Model {
         pid: 0xa3be,
         name: "VRS DirectForce Pro Pedals",
         model: "vrs/directforce-pro-pedals",
         kind: Kind::Pedals,
+        schema: None,
     },
     Model {
-        pid: 0xa44c,
+        pid: rim::PRODUCT,
         name: "VRS R295",
         model: "vrs/r295",
         kind: Kind::Rim {
             shape: RimShape::Gt,
             buttons: buttons::R295,
         },
+        schema: Some(&rim::SCHEMA),
     },
 ];
 

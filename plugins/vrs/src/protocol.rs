@@ -1,9 +1,9 @@
-//! The messages of the settings protocol of a VRS base (`docs/protocols/vrs.md`): a request and its
-//! answer are each one HID feature report.
+//! The messages of the settings protocol of VRS devices (`docs/protocols/vrs.md`): a request and
+//! its answer are each one HID feature report.
 
 pub const REPORT_ID: u8 = 0x66;
 pub const REPORT_SIZE: usize = 512;
-/// The session in the answer to an unlock: no program holds the base.
+/// The session in the answer to an unlock: no program holds the device.
 pub const NO_SESSION: u32 = u32::MAX;
 
 const HEAD_SIZE: usize = 32;
@@ -24,18 +24,18 @@ pub enum Command {
     /// Sets how many profiles there are and which one is active.
     WriteHeader = 0x03,
     ReadProfile = 0x04,
-    /// Keeps a profile. The base writes its memory when it gets the last one.
+    /// Keeps a profile. The device writes its memory when it gets the last one.
     SaveProfile = 0x05,
-    /// Uses a profile until the base loses power.
+    /// Uses a profile until the device loses power.
     ApplyProfile = 0x06,
     ReadVersions = 0x07,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-    /// The byte of a [`Command`], or of a command SimRig does not know in the message of a base.
+    /// The byte of a [`Command`], or of a command SimRig does not know in the message of a device.
     pub command: u8,
-    /// The program that holds the base.
+    /// The program that holds the device.
     pub session: u32,
     pub operation: u32,
     pub sequence: u32,

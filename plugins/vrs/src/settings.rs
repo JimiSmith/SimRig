@@ -1,19 +1,41 @@
-//! The settings of a VRS base that SimRig shows, with the ranges of firmware 1.27.
+//! The settings of a VRS device as the app shows them. Each kind of device has its own schema
+//! (`base.rs`, `rim.rs`).
+
+use std::ops::RangeInclusive;
 
 use simrig_plugin_sdk::prelude::*;
 
-use crate::control::BaseState;
+use crate::control::DeviceState;
 use crate::profile::{Field, Profile, Version};
 
-/// The firmware the settings and their ranges were read from.
-const TESTED_FIRMWARE: Version = Version {
-    major: 1,
-    minor: 27,
-};
+/// What SimRig knows of the settings of one kind of device.
+pub struct Schema {
+    /// The product id of the device.
+    pub product: u16,
+    /// What the texts for the user call the device.
+    pub noun: &'static str,
+    /// How the user takes the power of the device away for a moment.
+    pub restart: &'static str,
+    /// The firmware the settings and their ranges were read from.
+    pub tested_firmware: Version,
+    /// An older one has no settings, if known.
+    pub oldest_firmware: Option<Version>,
+    pub settings: &'static [Setting],
+    pub limit: Limit,
+}
+
+/// A setting that the device keeps inside a range, which another setting gives. The device moves
+/// the value into the range by itself, and never back.
+pub struct Limit {
+    pub field: Field,
+    pub by: Field,
+    pub range: fn(u32) -> RangeInclusive<u32>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
-    Standard(WheelBaseParam),
+    Base(WheelBaseParam),
+    Rim(SteeringWheelParam),
     Custom {
         id: &'static str,
         label: &'static str,
@@ -22,8 +44,8 @@ pub enum Place {
     },
 }
 
-/// One option of a setting: its number on the base, its id and its label.
-type Choice = (u32, &'static str, &'static str);
+/// One option of a setting: its number on the device, its id and its label.
+pub type Choice = (u32, &'static str, &'static str);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Values {
@@ -37,21 +59,13 @@ pub enum Values {
     Choice(&'static [Choice]),
 }
 
-/// How the base filters the forces of the game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum FilterMode {
-    Legacy = 0,
-    Basic = 1,
-    Advanced = 2,
-}
-
-impl FilterMode {
-    const CHOICES: &'static [Choice] = &[
-        (Self::Legacy as u32, "legacy", "Legacy"),
-        (Self::Basic as u32, "basic", "Basic"),
-        (Self::Advanced as u32, "advanced", "Advanced"),
-    ];
+/// The choice in another setting without which a setting does nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Need {
+    pub field: Field,
+    /// What the texts for the user call the other setting.
+    pub what: &'static str,
+    pub choice: Choice,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,18 +73,14 @@ pub struct Setting {
     pub field: Field,
     pub place: Place,
     pub values: Values,
-    /// The filter mode that uses the setting. `None`: every mode does.
-    pub filter_mode: Option<FilterMode>,
+    pub need: Option<Need>,
+    /// What is not confirmed about it.
+    pub caveat: Option<&'static str>,
 }
 
-/// Where the base takes an effect from.
-const SOURCES: Values = Values::Choice(&[
-    (0, "base", "Base"),
-    (1, "game", "Game"),
-    (2, "both", "Both"),
-]);
+pub const PERCENT: Values = number(0, 100, 1, "%");
 
-const fn number(min: u32, max: u32, step: u32, unit: &'static str) -> Values {
+pub const fn number(min: u32, max: u32, step: u32, unit: &'static str) -> Values {
     Values::Number {
         min,
         max,
@@ -79,20 +89,17 @@ const fn number(min: u32, max: u32, step: u32, unit: &'static str) -> Values {
     }
 }
 
-const PERCENT: Values = number(0, 100, 1, "%");
-const ROTATION: Values = number(180, 2160, 10, "°");
-const FREQUENCY: Values = number(5, 1000, 5, "Hz");
-
-const fn standard(field: Field, param: WheelBaseParam, values: Values) -> Setting {
+pub const fn standard(field: Field, place: Place, values: Values) -> Setting {
     Setting {
         field,
-        place: Place::Standard(param),
+        place,
         values,
-        filter_mode: None,
+        need: None,
+        caveat: None,
     }
 }
 
-const fn custom(
+pub const fn custom(
     field: Field,
     group: &'static str,
     id: &'static str,
@@ -109,230 +116,40 @@ const fn custom(
             help,
         },
         values,
-        filter_mode: None,
+        need: None,
+        caveat: None,
     }
 }
 
-impl Setting {
-    const fn only_in(self, mode: FilterMode) -> Self {
-        Self {
-            filter_mode: Some(mode),
-            ..self
-        }
+impl Schema {
+    pub fn find_setting(&self, place: Place) -> Option<&'static Setting> {
+        self.settings.iter().find(|s| s.place == place)
+    }
+
+    pub fn find_custom_setting(&self, custom_id: &str) -> Option<&'static Setting> {
+        self.settings
+            .iter()
+            .find(|s| matches!(s.place, Place::Custom { id, .. } if id == custom_id))
     }
 }
 
-const END_STOPS: &str = "End stops";
-const FORCES: &str = "Force feedback";
-const FILTER: &str = "Force feedback filter";
-const FEEL: &str = "Wheel feel";
+impl Limit {
+    /// The value that the limited setting gets in a profile when it is set to `value`.
+    pub fn limit(&self, profile: &Profile, value: u32) -> u32 {
+        let range = profile.get(self.by).map(self.range);
+        range.map_or(value, |range| value.max(*range.start()).min(*range.end()))
+    }
 
-pub const SETTINGS: &[Setting] = &[
-    standard(Field::RotationDegrees, WheelBaseParam::Rotation, ROTATION),
-    standard(Field::FfbForce, WheelBaseParam::FfbStrength, PERCENT),
-    standard(Field::Damping, WheelBaseParam::NaturalDamper, PERCENT),
-    standard(Field::Friction, WheelBaseParam::NaturalFriction, PERCENT),
-    standard(Field::Inertia, WheelBaseParam::NaturalInertia, PERCENT),
-    custom(
-        Field::EndStopMaxForce,
-        END_STOPS,
-        "end_stop_force",
-        "End stop force",
-        PERCENT,
-        "The strongest force at the end of the rotation.",
-    ),
-    custom(
-        Field::EndStopStiffness,
-        END_STOPS,
-        "end_stop_stiffness",
-        "End stop stiffness",
-        number(1, 5, 1, ""),
-        "How sharp the end stop feels: 1 is the softest.",
-    ),
-    custom(
-        Field::IsSoftEndStopEnabled,
-        END_STOPS,
-        "soft_end_stop",
-        "Software end stop",
-        Values::Switch,
-        "Stops the wheel before the end of the rotation, with the same steering ratio.",
-    ),
-    custom(
-        Field::SoftEndStopDegrees,
-        END_STOPS,
-        "soft_end_stop_rotation",
-        "Software end stop rotation",
-        ROTATION,
-        "How far the wheel turns between the software end stops: never more than the rotation.",
-    ),
-    custom(
-        Field::StaticForceReduction,
-        FORCES,
-        "static_force_reduction",
-        "Static force reduction",
-        number(0, 70, 1, "%"),
-        "Weakens the forces that last, as in long corners, and keeps the short ones, as on curbs.",
-    ),
-    custom(
-        Field::NonLinearity,
-        FORCES,
-        "non_linearity",
-        "Non-linearity",
-        number(0, 10, 1, ""),
-        "Makes weak forces stronger and compresses strong ones: 0 keeps the forces of the game.",
-    ),
-    custom(
-        Field::FilterMode,
-        FILTER,
-        "filter_mode",
-        "Filter mode",
-        Values::Choice(FilterMode::CHOICES),
-        "How the base smooths the forces of the game. Legacy and Advanced have their own settings.",
-    ),
-    custom(
-        Field::Smoothing,
-        FILTER,
-        "smoothing",
-        "Smoothing",
-        number(0, 10, 1, ""),
-        "0 is off, 1 to 4 the original filters, 5 and 6 the responsive ones, 7 the optimal one, \
-         8 to 10 the soft ones.",
-    )
-    .only_in(FilterMode::Legacy),
-    custom(
-        Field::SlewRate,
-        FILTER,
-        "slew_rate",
-        "Slew rate",
-        Values::Choice(&[
-            (2, "quiet", "Quiet"),
-            (1, "balanced", "Balanced"),
-            (0, "performance", "Performance"),
-            (3, "performance_plus", "Performance+"),
-        ]),
-        "How fast the wheel can accelerate. The faster ones are livelier and noisier.",
-    )
-    .only_in(FilterMode::Legacy),
-    custom(
-        Field::MotorSlewRate,
-        FILTER,
-        "motor_slew_rate",
-        "Motor slew rate",
-        number(30, 100, 1, "%"),
-        "How fast the motor reacts. Above 90% it can hiss and vibrate slightly.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::SoftwareSlewRate,
-        FILTER,
-        "software_slew_rate",
-        "Software slew rate",
-        number(1, 100, 1, "%"),
-        "Limits how fast the force can change, against harsh spikes: 100% is no limit.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::PredictionLevel,
-        FILTER,
-        "prediction_level",
-        "Prediction level",
-        PERCENT,
-        "Predicts the force to reduce the delay: 0% is off, and high levels can add jolts.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::PredictionPeakDamp,
-        FILTER,
-        "prediction_peak_damping",
-        "Prediction peak damping",
-        PERCENT,
-        "Reduces the jolts of a high prediction level.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::StepBandStartFreq,
-        FILTER,
-        "step_band_start",
-        "Step band start",
-        FREQUENCY,
-        "The step band damping weakens the vibrations above this frequency: 1000 Hz is off.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::StepBandDamping,
-        FILTER,
-        "step_band_damping",
-        "Step band damping",
-        number(0, 40, 1, "dB"),
-        "How much the vibrations above the start frequency are weakened.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::LowPassCutoffFreq,
-        FILTER,
-        "low_pass_cutoff",
-        "Low pass cutoff",
-        FREQUENCY,
-        "Removes the vibrations above this frequency, and adds delay: 1000 Hz is off.",
-    )
-    .only_in(FilterMode::Advanced),
-    custom(
-        Field::Spring,
-        FEEL,
-        "centering_spring",
-        "Centering spring",
-        PERCENT,
-        "Pulls the wheel back to the center, for games without force feedback.",
-    ),
-    custom(
-        Field::SpringOverride,
-        FEEL,
-        "spring_source",
-        "Spring from",
-        SOURCES,
-        "Uses the centering spring set here, the spring effects of the game, or both.",
-    ),
-    custom(
-        Field::DampingOverride,
-        FEEL,
-        "damper_source",
-        "Damper from",
-        SOURCES,
-        "Uses the natural damper set here, the damper effects of the game, or both.",
-    ),
-    custom(
-        Field::FrictionOverride,
-        FEEL,
-        "friction_source",
-        "Friction from",
-        SOURCES,
-        "Uses the natural friction set here, the friction effects of the game, or both.",
-    ),
-    custom(
-        Field::InertiaOverride,
-        FEEL,
-        "inertia_source",
-        "Inertia from",
-        SOURCES,
-        "Uses the natural inertia set here, the inertia effects of the game, or both.",
-    ),
-];
-
-pub fn find_standard_setting(param: WheelBaseParam) -> Option<&'static Setting> {
-    SETTINGS.iter().find(|s| s.place == Place::Standard(param))
-}
-
-pub fn find_custom_setting(custom_id: &str) -> Option<&'static Setting> {
-    SETTINGS
-        .iter()
-        .find(|s| matches!(s.place, Place::Custom { id, .. } if id == custom_id))
-}
-
-/// The number of the filter mode in use. A firmware without modes has the legacy filter only.
-fn get_filter_mode(profile: &Profile) -> u32 {
-    profile
-        .get(Field::FilterMode)
-        .unwrap_or(FilterMode::Legacy as u32)
+    /// The profile as the device keeps it.
+    pub fn apply(&self, profile: &Profile) -> Profile {
+        let value = profile.get(self.field);
+        let limited = value.map(|value| self.limit(profile, value));
+        // A value inside the range keeps its decimals.
+        limited
+            .filter(|_| limited != value)
+            .and_then(|value| profile.with(self.field, value))
+            .unwrap_or_else(|| profile.clone())
+    }
 }
 
 impl Values {
@@ -353,7 +170,7 @@ impl Values {
         }
     }
 
-    /// The number on the base for a value of SimRig.
+    /// The number on the device for a value of SimRig.
     fn to_raw(self, value: &Value) -> Result<u32> {
         let raw = match (self, value) {
             (Values::Switch, Value::Bool(on)) => Some(u32::from(*on)),
@@ -367,47 +184,75 @@ impl Values {
                 .map(|number| number as u32),
             _ => None,
         };
-        raw.ok_or_else(|| Error::InvalidValue(format!("the base does not take '{value}'")))
+        raw.ok_or_else(|| Error::InvalidValue(format!("the device does not take '{value}'")))
     }
 }
 
 impl Setting {
+    pub const fn with_need(self, need: Need) -> Self {
+        Self {
+            need: Some(need),
+            ..self
+        }
+    }
+
+    pub const fn with_caveat(self, caveat: &'static str) -> Self {
+        Self {
+            caveat: Some(caveat),
+            ..self
+        }
+    }
+
     pub fn to_raw(&self, value: &Value) -> Result<u32> {
         self.values.to_raw(value)
     }
 
-    pub fn spec(&self, state: std::result::Result<&BaseState, Unsupported>) -> Support<ParamSpec> {
+    pub fn spec(
+        &self,
+        schema: &Schema,
+        state: std::result::Result<&DeviceState, Unsupported>,
+    ) -> Support<ParamSpec> {
         let state = match state {
             Ok(state) => state,
             Err(unsupported) => return Support::Unsupported(unsupported),
         };
         let Some(current) = state.profile.get(self.field) else {
-            return Support::Unsupported(
-                Unsupported::new(Reason::NotInHardware)
-                    .with_detail("The firmware of the base does not have this setting."),
-            );
+            return Support::not_in_hardware(format!(
+                "The firmware of the {} does not have this setting.",
+                schema.noun
+            ));
         };
-        if let Some(mode) = self.filter_mode
-            && mode as u32 != get_filter_mode(&state.profile)
+        // A firmware without the other setting has its first choice only.
+        if let Some(need) = self.need
+            && need.choice.0 != state.profile.get(need.field).unwrap_or(0)
         {
-            let id = FilterMode::CHOICES[mode as usize].1;
-            return Support::depends_on("the filter mode", Value::Choice(id.into()));
+            return Support::depends_on(need.what, Value::Choice(need.choice.1.into()));
         }
         let spec = self.values.spec(current).persistent();
-        Support::Supported(if state.versions.firmware == TESTED_FIRMWARE {
+        let untested = (state.versions.firmware != schema.tested_firmware).then(|| {
+            format!(
+                "Tried with firmware {} only, and this {} has {}.",
+                schema.tested_firmware, schema.noun, state.versions.firmware
+            )
+        });
+        let details: Vec<String> = self
+            .caveat
+            .map(String::from)
+            .into_iter()
+            .chain(untested)
+            .collect();
+        Support::Supported(if details.is_empty() {
             spec
         } else {
-            spec.with_caveat(Caveat::unverified().with_detail(format!(
-                "Tried with firmware {TESTED_FIRMWARE} only, and this base has {}.",
-                state.versions.firmware
-            )))
+            spec.with_caveat(Caveat::unverified().with_detail(details.join(" ")))
         })
     }
 
     /// As a custom parameter, for a [`Place::Custom`] setting.
     pub fn custom_param(
         &self,
-        state: std::result::Result<&BaseState, Unsupported>,
+        schema: &Schema,
+        state: std::result::Result<&DeviceState, Unsupported>,
         order: i32,
     ) -> Option<CustomParam> {
         let Place::Custom {
@@ -419,7 +264,7 @@ impl Setting {
         else {
             return None;
         };
-        // An unsupported one still shows what the base has, if it can be read.
+        // An unsupported one still shows what the device has, if it can be read.
         let current = state.as_ref().ok().and_then(|s| s.profile.get(self.field));
         let shown = self.values.spec(current.unwrap_or(0));
         let mut param = CustomParam::new(id, label, shown.ty, shown.value)
@@ -432,29 +277,11 @@ impl Setting {
         {
             param = param.unit(unit);
         }
-        Some(match self.spec(state) {
+        Some(match self.spec(schema, state) {
             Support::Supported(spec) => param.caveat(spec.caveat),
             Support::Unsupported(u) => param.availability(Support::Unsupported(u)),
         })
     }
-}
-
-/// The limit of the motor: shown, never set. The app hides the value of a parameter that cannot be
-/// set, so the reason tells it.
-pub fn torque_limit_param(state: &BaseState, order: i32) -> Option<CustomParam> {
-    let limit = state.profile.torque_limit_nm()?;
-    let shown = ParamSpec::float(f64::from(limit), 0.0, 20.0, 1.0);
-    let reason = Unsupported::not_in_driver().with_detail(format!(
-        "The base gives up to {limit} Nm, at a strength of 100%. VRS raises it with a code, in VRS \
-         One."
-    ));
-    Some(
-        CustomParam::new("torque_limit", "Torque limit", shown.ty, shown.value)
-            .group(FORCES)
-            .unit("Nm")
-            .order(order)
-            .availability(Support::Unsupported(reason)),
-    )
 }
 
 #[cfg(test)]
@@ -462,32 +289,49 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
+    use crate::models::MODELS;
+
+    fn schemas() -> impl Iterator<Item = (&'static Schema, u16)> {
+        MODELS.iter().filter_map(|m| Some((m.schema?, m.pid)))
+    }
 
     #[test]
     fn every_setting_has_its_own_field_and_id() {
-        let fields: BTreeSet<u32> = SETTINGS.iter().map(|s| s.field as u32).collect();
-        assert_eq!(fields.len(), SETTINGS.len());
-        let ids: BTreeSet<String> = SETTINGS
-            .iter()
-            .map(|s| match s.place {
-                Place::Standard(param) => format!("{param:?}"),
-                Place::Custom { id, .. } => id.into(),
-            })
-            .collect();
-        assert_eq!(ids.len(), SETTINGS.len());
-    }
-
-    #[test]
-    fn the_modes_are_listed_by_their_number() {
-        for (index, choice) in FilterMode::CHOICES.iter().enumerate() {
-            assert_eq!(choice.0 as usize, index);
+        for (schema, product) in schemas() {
+            assert_eq!(schema.product, product);
+            let settings = schema.settings;
+            let fields: BTreeSet<Field> = settings.iter().map(|s| s.field).collect();
+            assert_eq!(fields.len(), settings.len());
+            let ids: BTreeSet<String> = settings
+                .iter()
+                .map(|s| match s.place {
+                    Place::Custom { id, .. } => id.into(),
+                    place => format!("{place:?}"),
+                })
+                .collect();
+            assert_eq!(ids.len(), settings.len());
+            assert!(fields.contains(&schema.limit.field) && fields.contains(&schema.limit.by));
         }
     }
 
-    /// What SimRig shows for a number of the base, it writes back as the same number.
+    /// A setting that needs a choice which is not there would never be available.
+    #[test]
+    fn every_need_is_a_choice_of_another_setting() {
+        for (schema, _) in schemas() {
+            for need in schema.settings.iter().filter_map(|s| s.need) {
+                let other = schema.settings.iter().find(|s| s.field == need.field);
+                let Values::Choice(choices) = other.unwrap().values else {
+                    panic!("{need:?}")
+                };
+                assert!(choices.contains(&need.choice), "{need:?}");
+            }
+        }
+    }
+
+    /// What SimRig shows for a number of the device, it writes back as the same number.
     #[test]
     fn values_go_both_ways() {
-        for setting in SETTINGS {
+        for setting in schemas().flat_map(|(schema, _)| schema.settings) {
             let numbers: Vec<u32> = match setting.values {
                 Values::Number { min, max, .. } => vec![min, max],
                 Values::Switch => vec![0, 1],
@@ -502,14 +346,14 @@ mod tests {
 
     #[test]
     fn a_value_out_of_range_is_refused() {
-        let rotation = find_standard_setting(WheelBaseParam::Rotation).unwrap();
+        let rotation = number(180, 2160, 10, "°");
         for degrees in [179.0, 2161.0, -1.0, f64::NAN] {
             assert!(
                 rotation.to_raw(&Value::Float(degrees)).is_err(),
                 "{degrees}"
             );
         }
-        let mode = find_custom_setting("filter_mode").unwrap();
+        let mode = Values::Choice(&[(0, "one", "One"), (1, "two", "Two")]);
         assert!(mode.to_raw(&Value::Choice("other".into())).is_err());
         assert!(mode.to_raw(&Value::Float(1.0)).is_err());
     }

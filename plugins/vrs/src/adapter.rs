@@ -9,9 +9,9 @@ use std::rc::Rc;
 use simrig_plugin_sdk::model::Bus;
 use simrig_plugin_sdk::prelude::*;
 
-use crate::base_settings::BaseSettings;
 use crate::components::{self, Base, Wheel};
 use crate::device::{Shared, VrsDevice};
+use crate::device_settings::DeviceSettings;
 use crate::models::{self, Kind};
 
 /// What a device showed last, to notice changes (the driver bound, pedals mapped).
@@ -20,7 +20,7 @@ struct Shape {
     driver: Option<String>,
     /// The driver takes force feedback (from Linux 6.15, or once the module is built).
     force: bool,
-    /// Why a base's settings cannot be changed, while they cannot.
+    /// Why the settings of the device cannot be changed, while they cannot.
     no_settings: Option<Unsupported>,
     pedals: Vec<PedalRole>,
     /// The inputs can be read (the event node is given to the user a moment after binding).
@@ -49,7 +49,7 @@ impl VrsAdapter {
         Shape {
             driver: d.hid.driver(),
             force: d.no_force().is_none(),
-            no_settings: d.settings.as_ref().and_then(BaseSettings::unavailable),
+            no_settings: d.settings.as_ref().and_then(DeviceSettings::unavailable),
             pedals: d.hid.pedal_map.roles(),
             inputs: d.hid.inputs_ready(),
         }

@@ -291,8 +291,7 @@ turns Raised with a Rule border, to say "this opens".
 - **Slider:** 4 px Rule track, Ink fill to the value, 18 px thumb; the value sits at the right in
   Value M with its unit; optional quick-value chips under it (360°, 540°, 900°, 1080°).
 - **Segmented control:** for 2 to 4 exclusive choices (6+R / 7+R, Analog / Button).
-- **Picker:** a menu, for more choices in a guided procedure. It scrolls when it is longer than the
-  window.
+- **Picker:** a menu, for more choices. It scrolls when it is longer than the window.
 - **Focus:** the same 2 px ring as buttons.
 - **Error / Disabled:** errors show a red outline and the message under the field with the error
   icon. Unsupported items are rendered disabled (Ink 3 controls) with the reason in Ink 2 right

@@ -9,11 +9,12 @@ DATA="${SIMRIG_DRIVER_DATA:?}"
 RULES=71-simrig-vrs.rules
 # The devices, as "vendor:product" pairs. hid-universal-pidff drives the base.
 BASE=0483:a355
-# What the udev rules cover: the base and the pedals.
+RIM=0483:a44c
+# What the udev rules list as joysticks: the base and the pedals.
 COVERED="$BASE 0483:a3be"
-# Every device of the plugin. udev gives the R295 to the user and games by itself, and the kernel's
-# generic driver drives it.
-DEVICES="$COVERED 0483:a44c"
+# Every device of the plugin. udev gives the inputs of the R295 to the user and games by itself, and
+# the kernel's generic driver drives it.
+DEVICES="$COVERED $RIM"
 
 for recipe in prereq status dkms secureboot udev module; do
     . "$SIMRIG_DRIVER_DIR/recipes/$recipe.sh"
@@ -34,8 +35,7 @@ node_ready() {
         grep -qsx 'E:ID_INPUT_JOYSTICK=1' "$ROOT/run/udev/data/c$number"
 }
 
-# settings_open USB_DEVICE: the user can read and write its hidraw nodes, where the base's settings
-# are.
+# settings_open USB_DEVICE: the user can read and write its hidraw nodes, where its settings are.
 settings_open() {
     for node in "$1"/*/*/hidraw/hidraw*; do
         [ -e "$node" ] || continue
@@ -52,7 +52,7 @@ has_node() {
 }
 
 # check_devices TEST: `true` when every device plugged in has a node that passes the test, and the
-# settings of a base open; `false` when one does not; `null` when no device is plugged in.
+# settings of a base and a rim open; `false` when one does not; `null` when no device is plugged in.
 check_devices() {
     passed=null
     for file in "$ROOT"/sys/bus/usb/devices/*/idVendor; do
@@ -60,8 +60,10 @@ check_devices() {
         # A device can be unplugged meanwhile.
         { read -r vendor < "$file" && read -r product < "$dev/idProduct"; } 2>/dev/null || continue
         case " $DEVICES " in *" $vendor:$product "*) ;; *) continue ;; esac
-        if ! has_node "$dev" "$1" ||
-            { [ "$vendor:$product" = "$BASE" ] && ! settings_open "$dev"; }; then
+        opens=true
+        has_node "$dev" "$1" || opens=false
+        case $vendor:$product in "$BASE" | "$RIM") settings_open "$dev" || opens=false ;; esac
+        if ! $opens; then
             echo false
             return 0
         fi
