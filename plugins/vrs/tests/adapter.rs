@@ -938,7 +938,7 @@ fn a_vrs_r295_is_a_steering_wheel_only() {
 fn a_rim_gets_a_profile_of_simrig() {
     let rim = plug_rim("rim-add", 9);
     let (mut host, address) = rim.start();
-    let why = reason(&mut host, &address, "led_brightness");
+    let why = reason(&mut host, &address, "analog_paddle_mode");
     assert!(why.contains("a SimRig profile in the rim"), "{why}");
     let why = custom_reason(&mut host, &address, "master_clutch");
     assert!(why.contains("Set up the SimRig profile"), "{why}");
@@ -976,8 +976,8 @@ fn a_rim_and_its_settings() {
     let mode = host.param(&address, "analog_paddle_mode").unwrap();
     assert_eq!(mode.value, Value::Choice("dual".into()));
     assert!(mode.caveat.is_none());
-    let brightness = host.param(&address, "led_brightness").unwrap();
-    assert_eq!(brightness.value, Value::Float(10.0));
+    let why = reason(&mut host, &address, "led_brightness");
+    assert!(why.contains("its LEDs ignore it"), "{why}");
     let choice = |id: &str| Value::Choice(id.into());
     for (id, value) in [
         ("master_clutch", choice("right")),
@@ -1006,7 +1006,7 @@ fn a_rim_and_its_settings() {
 
     let before = rim.profile("profile-1").unwrap();
     for (item, value) in [
-        ("led_brightness", Value::Float(60.0)),
+        ("custom.left_top_deadzone", Value::Float(20.0)),
         ("custom.clutch_bite_point", Value::Float(35.0)),
         ("custom.right_rotary_mode", choice("pulsed_positions")),
         ("custom.alt_button_2", Value::Float(25.0)),
@@ -1014,13 +1014,13 @@ fn a_rim_and_its_settings() {
         host.set(&address, item, value).unwrap();
     }
     let expected = before
-        .with(rim::LED_BRIGHTNESS, 60)
+        .with(rim::X_TOP_DEADZONE, 20)
         .and_then(|p| p.with(rim::CLUTCH_BITE_POINT, 35))
         .and_then(|p| p.with(rim::ROTARY_SWITCH_MODE_RIGHT, 2))
         .and_then(|p| p.with(rim::ALT_KEY_2, 25));
     assert_eq!(rim.profile("profile-1"), expected);
     assert_eq!(rim.line("saves"), None);
-    host.save(&address, "led_brightness").unwrap();
+    host.save(&address, "custom.left_top_deadzone").unwrap();
     assert_eq!(rim.profile("saved-profile-1"), expected);
     assert_eq!(rim.profile("profile-0").unwrap().message(), RIM_PROFILE);
 }
@@ -1099,10 +1099,10 @@ fn an_attack_point_with_decimals() {
     let (mut host, address) = rim.start();
 
     // Another setting leaves it as it is.
-    host.set(&address, "led_brightness", Value::Float(11.0))
+    host.set(&address, "custom.left_top_deadzone", Value::Float(11.0))
         .unwrap();
     let own = Profile::parse(own).unwrap();
-    let own = own.with(rim::LED_BRIGHTNESS, 11).unwrap();
+    let own = own.with(rim::X_TOP_DEADZONE, 11).unwrap();
     assert_eq!(rim.profile("profile-1").as_ref(), Some(&own));
 
     // The rim would not take 5.5 with 12: SimRig sends the whole number that fits.
@@ -1142,7 +1142,7 @@ fn a_rim_with_an_older_firmware_has_no_settings() {
     rim.set_line("header", &[8, 2, 0x18, 100, 0x20, 1]);
     let before = fs::read_to_string(rim.file()).unwrap();
     let (mut host, address) = rim.start();
-    let why = reason(&mut host, &address, "led_brightness");
+    let why = reason(&mut host, &address, "analog_paddle_mode");
     assert!(why.contains("firmware of the rim is too old"), "{why}");
     // The buttons and the clutch work all the same.
     let inputs = host.read_inputs(&address).unwrap();
@@ -1155,11 +1155,11 @@ fn a_rim_with_an_older_firmware_has_no_settings() {
     // SimRig does not ask again: VRS One can be updating it. A new firmware starts the rim again.
     rim.set_line("versions", &[0x0a, 2, 8, 3, 0x12, 4, 8, 1, 0x10, 9]);
     thread::sleep(Duration::from_millis(2100));
-    let why = reason(&mut host, &address, "led_brightness");
+    let why = reason(&mut host, &address, "analog_paddle_mode");
     assert!(why.contains("firmware of the rim is too old"), "{why}");
     drop(host);
     let (mut host, address) = rim.start();
-    assert!(reason(&mut host, &address, "led_brightness").is_empty());
+    assert!(reason(&mut host, &address, "analog_paddle_mode").is_empty());
 }
 
 /// VRS pedals on their own USB: a pedal set, set up by pressing each pedal.

@@ -1318,11 +1318,11 @@ pressing each one, and again when they are plugged in differently.
 offered as pedals: one axis that both move, or an axis each when its analog paddle mode says so. Its
 descriptor declares 128 buttons, but the kernel's input interface gives only 80 of them; the 70 that
 the manual names are all there. The plugin ships its own picture of it (§4.1). The analog paddle
-mode and the LED brightness are standard parameters; the master clutch, the bite point, the dead
-zones, the shifters, the mode of each rotary and the alt buttons are custom ones. The rim keeps the
-shifters' attack point half the hysteresis away from both ends, which the plugin handles as the end
-stop of the base. The colors of the LEDs are not supported yet: they are not in a profile, and VRS
-One sends them with a command of its own.
+mode is a standard parameter; the master clutch, the bite point, the dead zones, the shifters, the
+mode of each rotary and the alt buttons are custom ones. The rim keeps the shifters' attack point
+half the hysteresis away from both ends, which the plugin handles as the end stop of the base. The
+LEDs are not supported yet: they ignore the brightness in the profile, and VRS One sends their
+colors, already dimmed, with a command of its own.
 
 **The driver** is the one of the standard force feedback bases, with SimRig's udev rules for VRS:
 the bundled universal-pidff on kernels older than 6.15, shared with the other plugins. udev lists
@@ -1339,8 +1339,8 @@ Confirmed on real hardware: a DirectForce Pro base (force feedback test, setting
 rotation and software end stop changed, damping saved and kept without power, the profile of SimRig
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, settings
-read, the profile added and kept without power, and the brightness, shifters and dead zones changed
-without saving). Not tried yet on a real R295: saving a changed setting, and the other settings.
+read, the profile added and kept without power, one setting saved and kept without power, and the
+shifters and dead zones changed without saving). Not tried yet on a real R295: the other settings.
 
 ## 12. Decisions
 
