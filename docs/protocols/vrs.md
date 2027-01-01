@@ -111,7 +111,10 @@ The schema imports `SimSettings.proto`, which only the app has:
 | `DeviceVersions` | `hardware_rev` (1), `firmware_rev` (2), `bootloader_rev` (3), each a `major` (1) and a `minor` (2); `build_info` (4): `hash` (1), `build_date` (2) |
 
 The base takes up to 100 profiles. A number past the last profile answers with the default values,
-not with an error: read `num_profiles` first. Profile 0 is named "Default".
+the name "Default" and no number, not with an error: read `num_profiles` first. Profile 0 is named
+"Default" too, and also leaves its number out. SimRig takes an answer with another number than the
+one it asked for as a profile that was never written. What a base answers for one that it counts
+already and did not get is not known.
 
 The app cuts a profile name to 15 bytes before it sends it (from the app). The base does not take a
 longer one as it is: a new profile with a name of 19 bytes was not the same when read back, and with
@@ -176,8 +179,8 @@ only in the legacy mode, 31 to 37 only in the advanced one, none of them in the 
 
 Report `0x66` is there too, and the lock, the reads and `0x06` work as on the base (confirmed). The
 app reads no settings from a firmware older than 1.9. A new rim has one profile of at most 100,
-named "Default". The schema is a file named `SimButtonPlate.proto`. Its settings (confirmed on
-firmware 1.9):
+named "Default". A number past the last profile answers as on the base. The schema is a file named
+`SimButtonPlate.proto`. Its settings (confirmed on firmware 1.9):
 
 | Number | Setting | Values | In SimRig |
 |---|---|---|---|

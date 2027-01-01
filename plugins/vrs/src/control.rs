@@ -77,8 +77,8 @@ pub enum ControlError {
     OtherProfile,
     /// The profile to copy is not what it was when the user chose it.
     SourceChanged,
-    /// A profile has no name, like one that a change of profile added before it stopped.
-    Unnamed,
+    /// The device counts a profile that it never got: a change of profile stopped after the header.
+    UnwrittenProfile,
     /// The device has no room for another profile.
     Full,
     /// The device stopped after a part of a change of profile, before it wrote its memory.
@@ -94,7 +94,8 @@ impl ControlError {
         match self {
             Self::NoNode => format!("The {noun} has no settings interface: plug it in again."),
             Self::FirmwareTooOld => format!(
-                "The firmware of the {noun} is too old for its settings: update it with VRS One."
+                "The firmware of the {noun} is too old for its settings: update it with VRS One, \
+                 then plug it in again."
             ),
             Self::Denied(path) => format!("No permission to open {}.", path.display()),
             Self::Held => format!("Another program is changing the {noun}, such as VRS One."),
@@ -106,9 +107,9 @@ impl ControlError {
             Self::SourceChanged => {
                 format!("The profiles of the {noun} are not the same any more: start again.")
             }
-            Self::Unnamed => format!(
-                "The {noun} has a profile without a name: a change that stopped can leave one. \
-                 {restart}, or give the profile a name in VRS One, and start again."
+            Self::UnwrittenProfile => format!(
+                "The {noun} has a profile that was never written: a change that stopped can leave \
+                 one. {restart}, or remove the profile in VRS One."
             ),
             Self::Full => {
                 format!("The {noun} has no room for another profile: remove one in VRS One.")
@@ -479,10 +480,13 @@ impl<'a> Session<'a> {
 
     fn get_profile(&mut self, number: ProfileNumber) -> Result<Profile> {
         let message = self.ask(Command::ReadProfile, &number.to_payload())?;
-        Profile::parse(message)
+        let profile = Profile::parse(message)
             // A full report has more to come, and a part of a profile must never be written back.
-            .filter(|p| p.message().len() < MAX_PAYLOAD_BYTES && p.number() == number)
-            .ok_or(ControlError::NoAnswer(Command::ReadProfile))
+            .filter(|p| p.message().len() < MAX_PAYLOAD_BYTES)
+            .ok_or(ControlError::NoAnswer(Command::ReadProfile))?;
+        Some(profile)
+            .filter(|p| p.number() == number)
+            .ok_or(ControlError::UnwrittenProfile)
     }
 
     fn get_active_simrig_profile(&mut self, header: &Header) -> Result<Profile> {
@@ -515,10 +519,13 @@ impl<'a> Session<'a> {
     /// The device uses the profile at once, if it is the active one, and forgets it without power.
     fn apply_profile(&mut self, profile: &Profile) -> Result<()> {
         self.ask(Command::ApplyProfile, profile.message())?;
-        if self.get_profile(profile.number())? != *profile {
-            return Err(ControlError::Refused(Command::ApplyProfile));
+        match self.get_profile(profile.number()) {
+            Ok(kept) if kept == *profile => Ok(()),
+            Ok(_) | Err(ControlError::UnwrittenProfile) => {
+                Err(ControlError::Refused(Command::ApplyProfile))
+            }
+            Err(e) => Err(e),
         }
-        Ok(())
     }
 
     /// Writes a profile to the memory of the device, and the header with it. The device only writes
@@ -678,6 +685,10 @@ struct FakeDevice {
     to_save: Vec<ProfileNumber>,
 }
 
+/// What the real ones answer for a number past the last profile: the default values, the name
+/// "Default" and no number.
+const UNWRITTEN_PROFILE: &[u8] = b"\x0a\x09\x12\x07Default\x40\x00";
+
 impl FakeDevice {
     fn new(file: PathBuf, schema: &'static Schema) -> Self {
         Self {
@@ -724,12 +735,8 @@ impl FakeDevice {
             READ_PROFILE => {
                 let number = ProfileNumber::parse(&request.payload)
                     .ok_or_else(|| io::Error::other("not a number of a profile"))?;
-                let profile = get(&format!("profile-{number}")).unwrap_or_else(|| {
-                    // The default values and no name, like a number past the last profile.
-                    let size = request.payload.len() as u8;
-                    [&[0x0a, size], &request.payload[..], &[0x40, 0]].concat()
-                });
-                return Ok(Some(profile));
+                let profile = get(&format!("profile-{number}"));
+                return Ok(Some(profile.unwrap_or_else(|| UNWRITTEN_PROFILE.to_vec())));
             }
             WRITE_HEADER if lines.contains_key(fault::REFUSES_HEADER) => {
                 return Ok(Some(Vec::new()));
@@ -896,7 +903,13 @@ mod tests {
                 std::env::temp_dir().join(format!("simrig-vrs-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&usb);
             fs::create_dir_all(&usb).unwrap();
-            fs::write(usb.join(FAKE_DEVICE), lines.concat()).unwrap();
+            let mut text = lines.concat();
+            for number in 0..7 {
+                if !text.contains(&format!("profile-{number} ")) {
+                    text += &profile_line(number, &format!("Profile {number}"), "00");
+                }
+            }
+            fs::write(usb.join(FAKE_DEVICE), text).unwrap();
             Self { usb }
         }
 
@@ -1275,6 +1288,33 @@ mod tests {
         assert!(base.has_line("header 08 07 10 01 18 64"));
     }
 
+    /// Another program renames or removes the profile between the look and the choice.
+    #[test]
+    fn a_profile_that_is_not_simrigs_any_more_is_not_chosen() {
+        let own = profile_line(5, SIMRIG_PROFILE, "0a");
+        for changed in ["Mine", "__SimRig__Gen2"] {
+            let base = Base::new("renamed", &[VERSIONS, HEADER, &own, &last_line()]);
+            let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
+            let state = control.get_state().unwrap();
+            assert_eq!(state.simrig_profile, SimrigProfile::Inactive);
+            let text = base.text().replace(&own, &profile_line(5, changed, "0a"));
+            base.set_text(&text);
+            control.activate_simrig_profile().unwrap();
+            assert_eq!(base.text(), text);
+        }
+    }
+
+    /// One more profile than the base got, as after a change that stopped.
+    #[test]
+    fn a_profile_that_was_never_written_is_not_used() {
+        for header in ["header 08 08 10 04 18 64\n", "header 08 08 10 07 18 64\n"] {
+            let base = Base::new("unwritten", &[VERSIONS, header, &last_line()]);
+            let mut control = Control::open(&base.usb, &base::SCHEMA).unwrap();
+            assert_eq!(control.get_state(), Err(ControlError::UnwrittenProfile));
+            assert_eq!(control.list_profiles(), Err(ControlError::UnwrittenProfile));
+        }
+    }
+
     /// The commands that change something.
     fn list_writes(commands: &RefCell<Vec<u8>>) -> Vec<u8> {
         let commands = commands.borrow();
@@ -1511,6 +1551,19 @@ mod tests {
         let error = Control::new(link, &base::SCHEMA).get_state().unwrap_err();
         assert_eq!(error, ControlError::NoAnswer(Command::Lock));
         assert!(started_at.elapsed() < Duration::from_secs(3));
+    }
+
+    /// It is gone in the middle of the look: that says nothing about its firmware.
+    #[test]
+    fn a_base_unplugged_meanwhile_is_not_too_old() {
+        let base = plug_hidraw("gone", &[]);
+        fs::remove_file(
+            base.usb
+                .join("1-2:1.0/0003:0483:A355.0001/report_descriptor"),
+        )
+        .unwrap();
+        let found = find_node(&base.usb, base::PRODUCT);
+        assert_eq!(found, Err(ControlError::NoNode));
     }
 
     fn plug_hidraw(name: &str, descriptor: &[u8]) -> Base {

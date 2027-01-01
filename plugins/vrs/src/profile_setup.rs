@@ -40,6 +40,13 @@ pub fn start(device: &Shared) -> Box<dyn Procedure> {
     })
 }
 
+fn format_name(profile: &Profile) -> String {
+    match profile.name() {
+        name if name.is_empty() => format!("No name, number {}", profile.number()),
+        name => name,
+    }
+}
+
 struct ProfileSetup {
     device: Shared,
     /// The profiles of the user, as the choice shows them.
@@ -75,7 +82,7 @@ impl Procedure for ProfileSetup {
         let source = Value::Choice(source.number().to_string());
         let options = self.profiles.iter().map(|profile| {
             let note = if is_active(profile) { " (in use)" } else { "" };
-            let label = format!("{}{note}", profile.name());
+            let label = format!("{}{note}", format_name(profile));
             ChoiceOption::new(&profile.number().to_string(), &label)
         });
         let options = options.collect();
@@ -137,7 +144,7 @@ impl Procedure for ProfileSetup {
                 })?;
                 Ok(Outcome::finished(format!(
                     "The {noun} uses the SimRig profile, with the settings of \"{}\".",
-                    source.name()
+                    format_name(source)
                 )))
             }
             other => Err(Error::InvalidValue(format!("unexpected action '{other}'"))),

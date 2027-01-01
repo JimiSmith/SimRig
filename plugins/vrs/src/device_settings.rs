@@ -173,10 +173,6 @@ impl DeviceSettings {
 
     pub fn list_profiles(&mut self) -> Result<Vec<Profile>> {
         let profiles = self.get_control()?.list_profiles();
-        let profiles = profiles.and_then(|profiles| {
-            let is_named = profiles.iter().all(|profile| !profile.name().is_empty());
-            is_named.then_some(profiles).ok_or(ControlError::Unnamed)
-        });
         profiles.map_err(|e| to_error(self.schema, &e))
     }
 
@@ -317,12 +313,12 @@ fn change_setting(
     value: u32,
 ) -> Option<(Profile, Option<u32>)> {
     let changed = profile.with(field, value)?;
-    if ![limit.field, limit.by].contains(&field) {
-        return Some((changed, meant));
-    }
     let current = profile.get(limit.field);
     // A value that another program set is not what was meant.
     let meant = meant.filter(|meant| current == Some(limit.limit(profile, *meant)));
+    if ![limit.field, limit.by].contains(&field) {
+        return Some((changed, meant));
+    }
     let target = if field == limit.field {
         Some(value)
     } else {
@@ -351,7 +347,7 @@ fn explain(schema: &Schema, error: &ControlError) -> Unsupported {
         | ControlError::Refused(_)
         | ControlError::OtherProfile
         | ControlError::SourceChanged
-        | ControlError::Unnamed
+        | ControlError::UnwrittenProfile
         | ControlError::Full
         | ControlError::HalfChanged
         | ControlError::Io(_) => Reason::Unavailable,

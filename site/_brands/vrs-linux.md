@@ -38,8 +38,8 @@ pedals, and that SimRig needs for the settings.
 - **The force feedback filter**: its mode (Legacy, Basic or Advanced) and the settings of each mode.
 - **End stops**, static force reduction and non-linearity.
 - **Test force feedback**, to check the base before opening a game.
-- **The R295**: clutch mode, bite point and dead zones, shifters, rotary switches, alt buttons and LED
-  brightness.
+- **The R295**: clutch mode, bite point and dead zones, shifters, rotary switches, alt buttons and
+  LED brightness.
 
 The first time, run **Set up the SimRig profile** on the screen of the base, and on the one of the
 R295: it adds a profile for SimRig, as a copy of one that is there. SimRig switches the device to it

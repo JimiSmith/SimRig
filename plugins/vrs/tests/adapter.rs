@@ -452,13 +452,27 @@ fn the_software_end_stop_follows_the_rotation_and_comes_back() {
     assert_eq!(set(end_stop, 360.0), (540, 360));
     assert_eq!(set("rotation", 1080.0), (1080, 360));
 
-    // Another program sets one: then that one is meant.
+    // Another setting in between changes nothing.
     assert_eq!(set(end_stop, 900.0), (1080, 900));
     assert_eq!(set("rotation", 540.0), (540, 540));
-    let other = base.profile("profile-4").unwrap();
-    let other = other.with(SOFT_END_STOP_DEGREES, 300).unwrap();
-    base.set_line("profile-4", other.message());
+    assert_eq!(set("natural_damper", 20.0), (540, 540));
+    assert_eq!(set("rotation", 1080.0), (1080, 900));
+
+    // Another program sets one: then that one is meant.
+    let set_elsewhere = |field, degrees| {
+        let other = base.profile("profile-4").unwrap();
+        let other = other.with(field, degrees).unwrap();
+        base.set_line("profile-4", other.message());
+    };
+    assert_eq!(set("rotation", 540.0), (540, 540));
+    set_elsewhere(SOFT_END_STOP_DEGREES, 300);
     assert_eq!(set("rotation", 1080.0), (1080, 300));
+    assert_eq!(set(end_stop, 900.0), (1080, 900));
+    assert_eq!(set("rotation", 540.0), (540, 540));
+    set_elsewhere(ROTATION_DEGREES, 720);
+    assert_eq!(set("natural_damper", 30.0), (720, 540));
+    set_elsewhere(SOFT_END_STOP_DEGREES, 720);
+    assert_eq!(set("rotation", 1080.0), (1080, 720));
 
     // What is shown is what the base has.
     assert_eq!(set(end_stop, 2000.0), (1080, 1080));
@@ -561,6 +575,21 @@ fn a_profile_can_be_copied_again() {
     assert_eq!(own.get(SOFT_END_STOP_DEGREES), Some(540));
     let source = base.profile("profile-2").unwrap();
     assert_eq!(source.message(), profile(2, "Other", &other));
+}
+
+/// A profile without a name can be copied like the others.
+#[test]
+fn a_profile_without_a_name_is_shown_by_its_number() {
+    let base = plug_base_with_profile("unnamed", "", 27, VALUES);
+    let (mut host, address) = base.start();
+    let target = Target::Component(address);
+    let (_, outcome) = host.start_procedure(&target, "set-up-profile").unwrap();
+    assert!(
+        format!("{outcome:?}").contains("No name, number 4 (in use)"),
+        "{outcome:?}"
+    );
+    let message = copy_profile(&mut host, &target, "Set up the SimRig profile", Some("4"));
+    assert!(message.contains("No name, number 4"), "{message}");
 }
 
 /// SimRig chooses its profile when it starts, and not again: a choice in VRS One stays.
@@ -1084,13 +1113,13 @@ fn an_attack_point_with_decimals() {
     assert_eq!(rim.profile("profile-1").unwrap().message(), own);
 }
 
-/// A change of profile that stopped, on a rim that kept its power, leaves a profile without a name
-/// and with default values. SimRig neither offers it nor writes it to the memory of the rim.
+/// A change of profile that stopped, on a rim that kept its power, leaves a profile that was never
+/// written. SimRig neither offers it nor writes it to the memory of the rim.
 #[test]
-fn a_profile_without_a_name_is_not_copied() {
+fn a_profile_that_was_never_written_is_not_copied() {
     for (name, header) in [
-        ("rim-unnamed", &[8, 2, 0x18, 100, 0x20, 1][..]),
-        ("rim-unnamed-active", &[8, 2, 0x10, 1, 0x18, 100, 0x20, 1]),
+        ("rim-unwritten", &[8, 2, 0x18, 100, 0x20, 1][..]),
+        ("rim-unwritten-active", &[8, 2, 0x10, 1, 0x18, 100, 0x20, 1]),
     ] {
         let rim = plug_rim(name, 9);
         rim.set_line("header", header);
@@ -1098,7 +1127,7 @@ fn a_profile_without_a_name_is_not_copied() {
         let (mut host, address) = rim.start();
         let target = Target::Component(address);
         let error = host.start_procedure(&target, "set-up-profile").unwrap_err();
-        assert!(error.to_string().contains("without a name"), "{error}");
+        assert!(error.to_string().contains("was never written"), "{error}");
         assert!(error.to_string().contains("Disconnect it"), "{error}");
         assert_eq!(fs::read_to_string(rim.file()).unwrap(), before);
     }
