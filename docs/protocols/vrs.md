@@ -59,14 +59,15 @@ unlock, after an error too.
 | `0x05` | keep a profile; the last one makes the base write its memory | `SettingsProfile` | confirmed |
 | `0x09`, `0x0d` | stop, save a calibration | not studied | from the app |
 | `0x16`, `0x18` | write the calibration header, a calibration profile | not studied | from the app |
-| `0x0f` | the schema's `Commands`: **a constant force**, a soft end stop | `Commands` | from the app |
+| `0x0f` | the schema's `Commands`: on a base **a constant force**, a soft end stop; on the R295 its LEDs, [below](#the-leds) | `Commands` | from the app; the LEDs confirmed |
 | `0x10` | **factory reset** | not studied | from the app |
 | `0x11` | **enter the bootloader**, for a firmware update | not studied | from the app |
 | `0x1b` | the schema's `TorqueLimitOperations` | not studied | from the app |
 
 Code that talks to a base should list the commands it may send, as the probe and the plugin do, and
 never include `0x0f`, `0x10`, `0x11` or `0x1b`: they move the motor, erase the settings, stop the
-base from working as a wheel, or change its torque limit, which VRS unlocks with a code.
+base from working as a wheel, or change its torque limit, which VRS unlocks with a code. The plugin
+sends `0x0f` only to a device that it opened by the product id of the R295.
 
 Applying and discarding were tried on the active profile, with its damping one higher: read again,
 the profile had the new damping and nothing else changed; after the discard it was as before. The
@@ -205,13 +206,8 @@ numbers.
 The rim keeps the attack point half the hysteresis away from 0 and from 100: with a hysteresis of
 40, an attack point of 0 was 20 when read back, and one of 100 was 80.
 
-The LEDs do not use `ledBrightness` on firmware 1.9: with 0 saved in the active profile, all of them
-stayed lit, also after the rim was unplugged and plugged in again. The app has a brightness of its
-own: it makes the colors that much darker and sends them all with one command, `0x0f` with
-`set_leds_all` (from the app).
-
-The schema also has the clutch and shifter calibration, counters of how much each control was used,
-and other `Commands` for the LEDs. SimRig has tried none of them, nor `set_leds_all`.
+The schema also has the clutch and shifter calibration, and counters of how much each control was
+used. SimRig has tried none of them.
 
 Adding a profile works as on the base. Confirmed with a rim that had one profile: `0x03` with 2
 profiles and number 1 active, `0x06` with the new profile, then one `0x05` with it. After the rim
@@ -226,6 +222,37 @@ itself, the input of a rotary's position goes off, and the other buttons give ot
 (confirmed for the first 80, which are all that Linux passes on).
 
 Not known: what `configByte` means.
+
+### The LEDs
+
+The app colors the LEDs with one command, `0x0f` with the field `set_leds_all` (number 1) of the
+schema's `Commands`: 180 bytes, for 60 LEDs. Confirmed on a rim with firmware 1.9:
+
+| LEDs | Where |
+|---|---|
+| 0 to 9 | the push buttons, L1 to L5 and then R1 to R5 |
+| 10 to 19 | the rev bar (from the app) |
+| 20 to 23 | the side lights (from the app) |
+| 24 to 35 | the left rotary |
+| 36 to 47 | the right rotary |
+| 48 to 59 | the center rotary |
+
+- Each LED takes three bytes: green, red, blue.
+- The rim does not answer the command: to read an answer fails with a stall. The next command works.
+- The command needs the lock in the app. SimRig takes it too, and has not tried without it.
+- The rim forgets the colors without power, and starts with its own again. No command that reads them
+  is known.
+- The LEDs do not use `ledBrightness`: with 0 saved in the active profile, all of them stayed lit,
+  also after the rim was unplugged and plugged in again. The app has a brightness of its own, 50% at
+  first: it sends each byte as `(level * percent + 50) / 100`. At 1% the buttons look dark.
+
+The schema also has a field for a part of the LEDs: `set_leds_rev` (2), `set_leds_blinkers` (3),
+`set_leds_bar` (4), `set_leds_buttons` (5) and `set_leds_switches` (6). The app does not use them.
+With 30 bytes in `set_leds_buttons`, and then 108 in `set_leds_switches`, the rim did not have the
+colors sent.
+
+The app keeps the colors of a rim in a file, and its `assets/profiles/R295-LEDs/Default.vprfc` has
+those it starts with.
 
 ## The pedals
 

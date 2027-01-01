@@ -1305,8 +1305,10 @@ The base narrows the software end stop with the rotation and never widens it aga
 remembers the one that was meant and sends it with the next rotation, so undoing a change or
 applying a preset gets both back.
 
-The commands that move the motor, light the LEDs, erase the settings, start a firmware update or
-change the torque limit are not in the plugin's type of commands, so it cannot send them. Every
+The commands that move the motor, erase the settings, start a firmware update or change the torque
+limit are not in the plugin's type of commands, so it cannot send them. The one that colors the LEDs
+of the R295 has the number that moves the motor of a base, so it has a type of its own, which only a
+link opened by the product id of the rim takes. Every
 operation locks the device and unlocks it, after an error too, and the adapter ignores Ctrl+C and a
 logout, which would stop it halfway: it ends when the app is gone. While another program holds the
 device (VRS One, the official app), the change fails with that reason. On a base with a firmware too
@@ -1325,9 +1327,15 @@ descriptor declares 128 buttons, but the kernel's input interface gives only 80 
 the manual names are all there. The plugin ships its own picture of it (§4.1). The analog paddle
 mode is a standard parameter; the master clutch, the bite point, the dead zones, the shifters, the
 mode of each rotary and the alt buttons are custom ones. The rim keeps the shifters' attack point
-half the hysteresis away from both ends, which the plugin handles as the end stop of the base. The
-LEDs are not supported yet: they ignore the brightness in the profile, and VRS One sends their
-colors, already dimmed, with a command of its own.
+half the hysteresis away from both ends, which the plugin handles as the end stop of the base.
+
+Its LEDs have a color for each push button and each rotary, as custom parameters, and the standard
+brightness. They are not in a profile: the rim neither tells its colors nor keeps them without
+power. They are `RestoredByApp` (§6.3): the plugin keeps the saved ones in `vrs-r295-leds.toml`, next
+to its configuration file, and sends them when it finds the rim. A switch, off at first, makes them
+available: until it is on, nothing is sent and the rim keeps its own, also when a preset is applied.
+The rim ignores the brightness in its profile, so the plugin sends darker colors, as VRS One does.
+The rev bar and the side lights stay dark: they need telemetry.
 
 **The driver** is the one of the standard force feedback bases, with SimRig's udev rules for VRS:
 the bundled universal-pidff on kernels older than 6.15, shared with the other plugins. udev lists
@@ -1345,7 +1353,7 @@ rotation and software end stop changed, damping saved and kept without power, th
 added and kept without power, a choice taken back after the base refused the new profile), its
 pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, the profile
 added and kept without power, a setting saved and kept without power, and the clutch paddles,
-shifters, rotaries, alt buttons, undo and presets).
+shifters, rotaries, alt buttons, undo and presets, and which LED is where and its colors).
 
 ## 12. Decisions
 
