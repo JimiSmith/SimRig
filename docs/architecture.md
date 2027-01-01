@@ -1325,11 +1325,9 @@ no module: with only the rim plugged in, `status` reports the same.
 
 Tested end to end on a fake base that checks every message and answers it like the real one.
 Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
-rotation and software end stop changed, damping saved and kept without power, another profile chosen
-without saving), its pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons
-and clutch). Not confirmed yet on a real base: adding the profile (tried once, with a name longer
-than VRS One allows, and not taken), keeping the choice of it without power, and taking back a
-failed choice.
+rotation and software end stop changed, damping saved and kept without power, the profile of SimRig
+added and kept without power, a choice taken back after the base refused the new profile), its
+pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons and clutch).
 
 ## 12. Decisions
 
