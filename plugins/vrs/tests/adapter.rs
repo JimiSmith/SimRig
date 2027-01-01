@@ -988,7 +988,7 @@ fn a_rim_and_its_settings() {
         ("left_rotary_mode", choice("encoder")),
         ("center_rotary_mode", choice("positions")),
         ("encoder_pulse_width", choice("30")),
-        ("alt_button_1", Value::Float(0.0)),
+        ("alt_button_1", choice("off")),
     ] {
         assert_eq!(custom(&mut host, &address, id).value, value, "{id}");
         assert!(custom_reason(&mut host, &address, id).is_empty(), "{id}");
@@ -1009,7 +1009,8 @@ fn a_rim_and_its_settings() {
         ("custom.left_top_deadzone", Value::Float(20.0)),
         ("custom.clutch_bite_point", Value::Float(35.0)),
         ("custom.right_rotary_mode", choice("pulsed_positions")),
-        ("custom.alt_button_2", Value::Float(25.0)),
+        ("custom.alt_button_1", choice("push_1")),
+        ("custom.alt_button_2", choice("push_10")),
     ] {
         host.set(&address, item, value).unwrap();
     }
@@ -1017,7 +1018,8 @@ fn a_rim_and_its_settings() {
         .with(rim::X_TOP_DEADZONE, 20)
         .and_then(|p| p.with(rim::CLUTCH_BITE_POINT, 35))
         .and_then(|p| p.with(rim::ROTARY_SWITCH_MODE_RIGHT, 2))
-        .and_then(|p| p.with(rim::ALT_KEY_2, 25));
+        .and_then(|p| p.with(rim::ALT_KEY_1, 2))
+        .and_then(|p| p.with(rim::ALT_KEY_2, 11));
     assert_eq!(rim.profile("profile-1"), expected);
     assert_eq!(rim.line("saves"), None);
     host.save(&address, "custom.left_top_deadzone").unwrap();

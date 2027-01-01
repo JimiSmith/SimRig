@@ -56,7 +56,24 @@ const ROTARY_MODES: Values = Values::Choice(&[
     (1, "positions", "12 positions"),
     (2, "pulsed_positions", "Pulsed"),
 ]);
-const ALT_BUTTON: Values = number(0, 25, 1, "");
+/// The rim takes only the push buttons of its left half for the first alt button, and those of its
+/// right half for the second. It counts its buttons from 0, the shifters first.
+const ALT_BUTTON_1: Values = Values::Choice(&[
+    (0, "off", "Off"),
+    (2, "push_1", "Push 1"),
+    (3, "push_2", "Push 2"),
+    (4, "push_3", "Push 3"),
+    (5, "push_4", "Push 4"),
+    (6, "push_5", "Push 5"),
+]);
+const ALT_BUTTON_2: Values = Values::Choice(&[
+    (0, "off", "Off"),
+    (7, "push_6", "Push 6"),
+    (8, "push_7", "Push 7"),
+    (9, "push_8", "Push 8"),
+    (10, "push_9", "Push 9"),
+    (11, "push_10", "Push 10"),
+]);
 
 const PADDLES: &str = "Clutch paddles";
 const SHIFTERS: &str = "Shifters";
@@ -68,8 +85,8 @@ const TOP_DEADZONE_HELP: &str =
 const BOTTOM_DEADZONE_HELP: &str = "How far the paddle moves before the clutch does.";
 const ROTARY_HELP: &str = "Encoder gives one input per direction. 12 positions holds the input of \
                            the position, and pulsed gives it for a moment.";
-const ALT_BUTTON_HELP: &str = "The number of a button that changes what the others give while it \
-                               is held, for up to 128 inputs. 0 is off.";
+const ALT_BUTTON_HELP: &str =
+    "A button that changes what the others give while it is held, for up to 128 inputs.";
 const ALT_BUTTON_CAVEAT: &str = "Linux gives games 80 of the 128 inputs, so some may not work.";
 
 const SETTINGS: &[Setting] = &[
@@ -197,7 +214,7 @@ const SETTINGS: &[Setting] = &[
         BUTTONS,
         "alt_button_1",
         "Alt button 1",
-        ALT_BUTTON,
+        ALT_BUTTON_1,
         ALT_BUTTON_HELP,
     )
     .with_caveat(ALT_BUTTON_CAVEAT),
@@ -206,8 +223,28 @@ const SETTINGS: &[Setting] = &[
         BUTTONS,
         "alt_button_2",
         "Alt button 2",
-        ALT_BUTTON,
+        ALT_BUTTON_2,
         ALT_BUTTON_HELP,
     )
     .with_caveat(ALT_BUTTON_CAVEAT),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::buttons::R295;
+
+    /// The rim counts from 0, and the names from 1.
+    #[test]
+    fn an_alt_button_has_the_name_of_its_input() {
+        for values in [ALT_BUTTON_1, ALT_BUTTON_2] {
+            let Values::Choice(choices) = values else {
+                panic!("{values:?}")
+            };
+            for (number, _, label) in &choices[1..] {
+                let button = R295.iter().find(|b| u32::from(b.0) == number + 1);
+                assert_eq!(button.unwrap().1, *label);
+            }
+        }
+    }
+}

@@ -1339,9 +1339,10 @@ Tested end to end on a fake device that checks every message and answers it like
 Confirmed on real hardware: a DirectForce Pro base (force feedback test, settings read, damping,
 rotation and software end stop changed, damping saved and kept without power, the profile of SimRig
 added and kept without power, a choice taken back after the base refused the new profile), its
-pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, settings
-read, the profile added and kept without power, one setting saved and kept without power, and the
-shifters and dead zones changed without saving). Not tried yet on a real R295: the other settings.
+pedals (brake and throttle, mapped by pressing them) and an R295 rim (buttons, clutch, the profile
+added and kept without power, a setting saved and kept without power, and the clutch paddles,
+shifters, rotaries, undo and presets). Not confirmed yet on a real R295: which button each alt
+button is.
 
 ## 12. Decisions
 
