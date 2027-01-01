@@ -222,7 +222,8 @@ The schema gives 0 to 25 for both alt keys, but the rim keeps 0 when it gets ano
 those in the table (each one tried). A number is the one of the button in the manual less 1: the
 five push buttons on the left for the first key, those on the right for the second. Confirmed by
 pressing each of the ten while it was the alt button. While an alt button is held, it gives no input
-itself, and the input of a rotary's position goes off.
+itself, the input of a rotary's position goes off, and the other buttons give other inputs
+(confirmed for the first 80, which are all that Linux passes on).
 
 Not known: what `configByte` means.
 

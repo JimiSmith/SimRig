@@ -10,8 +10,8 @@ use std::time::Duration;
 use simrig_host::testing::{PluginEnv, reason, step, until};
 use simrig_host::{ApplyOutcome, Host, Image, Target};
 use simrig_model::{
-    ComponentKind, ControlKind, CustomParam, ParamType, Persistence, ProcedureState, RimShape,
-    Value,
+    CaveatReason, ComponentKind, ControlKind, CustomParam, ParamType, Persistence, ProcedureState,
+    RimShape, Value,
 };
 use simrig_plugin_vrs::base::*;
 use simrig_plugin_vrs::control::{FAKE_DEVICE, fault};
@@ -1000,8 +1000,8 @@ fn a_rim_and_its_settings() {
         ("master_clutch", false),
     ] {
         let caveat = custom(&mut host, &address, id).caveat;
-        let is_marked = caveat.is_some_and(|c| c.explain().contains("80 of the 128"));
-        assert_eq!(is_marked, is_partial, "{id}");
+        let reason = caveat.map(|c| c.reason);
+        assert_eq!(reason == Some(CaveatReason::Partial), is_partial, "{id}");
     }
 
     let before = rim.profile("profile-1").unwrap();

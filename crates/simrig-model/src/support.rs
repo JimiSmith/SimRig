@@ -152,6 +152,11 @@ impl Caveat {
         Self::new(CaveatReason::Unverified)
     }
 
+    /// A part of the item is known not to work: the detail says which.
+    pub fn partial(detail: impl Into<String>) -> Self {
+        Self::new(CaveatReason::Partial).with_detail(detail)
+    }
+
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
         self.detail = Some(detail.into());
         self
@@ -174,6 +179,8 @@ pub enum CaveatReason {
     WriteOnly,
     /// Support is not confirmed for this device.
     Unverified,
+    /// A part of it is known not to work.
+    Partial,
 }
 
 impl CaveatReason {
@@ -189,6 +196,7 @@ impl CaveatReason {
                  device."
                     .into()
             }
+            CaveatReason::Partial => "Not fully supported: it works only in part.".into(),
         }
     }
 }

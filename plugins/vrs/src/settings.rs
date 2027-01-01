@@ -74,7 +74,7 @@ pub struct Setting {
     pub place: Place,
     pub values: Values,
     pub need: Option<Need>,
-    /// What is not confirmed about it.
+    /// The part of it that does not work.
     pub caveat: Option<&'static str>,
 }
 
@@ -235,17 +235,15 @@ impl Setting {
                 schema.tested_firmware, schema.noun, state.versions.firmware
             )
         });
-        let details: Vec<String> = self
-            .caveat
-            .map(String::from)
-            .into_iter()
-            .chain(untested)
-            .collect();
-        Support::Supported(if details.is_empty() {
-            spec
-        } else {
-            spec.with_caveat(Caveat::unverified().with_detail(details.join(" ")))
-        })
+        let caveat = match (self.caveat, untested) {
+            (None, None) => return Support::Supported(spec),
+            (Some(part), None) => Caveat::partial(part),
+            (None, Some(untested)) => Caveat::unverified().with_detail(untested),
+            (Some(part), Some(untested)) => {
+                Caveat::unverified().with_detail(format!("{part} {untested}"))
+            }
+        };
+        Support::Supported(spec.with_caveat(caveat))
     }
 
     /// As a custom parameter, for a [`Place::Custom`] setting.
