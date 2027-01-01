@@ -280,6 +280,12 @@ impl SteeringWheel for Wheel {
     }
 
     fn param(&mut self, param: SteeringWheelParam) -> Support<ParamSpec> {
+        if param == SteeringWheelParam::LedBrightness {
+            return Support::Unsupported(Unsupported::not_in_driver().with_detail(
+                "The rim has a brightness setting, but its LEDs ignore it. VRS One dims the \
+                 colors that it sends instead.",
+            ));
+        }
         self.device.borrow_mut().get_spec(Place::Rim(param))
     }
 

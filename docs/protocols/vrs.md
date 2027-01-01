@@ -193,7 +193,7 @@ named "Default". A number past the last profile answers as on the base. The sche
 | 11 | `encoderPulseWidth` | 22.5, 30, 60, 90, 120, 150, 180, 210 ms | custom |
 | 12 | `shiftersAttackPoint` | 0 to 100, float | custom |
 | 13 | `shiftersHysteresis` | 10 to 40, float | custom |
-| 14 | `ledBrightness` | 0 to 100 | `led_brightness` |
+| 14 | `ledBrightness` | 0 to 100; the LEDs ignore it, and the app hides it | none |
 | 15 | `configByte` | not known; the app hides it | none |
 | 17, 18 | `AltKey1`, `AltKey2` | 0 to 25 | custom; 0 is off |
 
@@ -204,11 +204,20 @@ numbers.
 The rim keeps the attack point half the hysteresis away from 0 and from 100: with a hysteresis of
 40, an attack point of 0 was 20 when read back, and one of 100 was 80.
 
-The schema also has the clutch and shifter calibration, counters of how much each control was used,
-and `Commands` that light the LEDs (`0x0f`, from the app). SimRig has tried none of them.
+The LEDs do not use `ledBrightness` on firmware 1.9: with 0 saved in the active profile, all of them
+stayed lit, also after the rim was unplugged and plugged in again. The app has a brightness of its
+own: it makes the colors that much darker and sends them all with one command, `0x0f` with
+`set_leds_all` (from the app).
 
-Not tried yet on a rim: `0x03`, `0x05` and another profile. Not known: what `configByte` means, and
-which button each number of an alt key is.
+The schema also has the clutch and shifter calibration, counters of how much each control was used,
+and other `Commands` for the LEDs. SimRig has tried none of them, nor `set_leds_all`.
+
+Adding a profile works as on the base. Confirmed with a rim that had one profile: `0x03` with 2
+profiles and number 1 active, `0x06` with the new profile, then one `0x05` with it. After the rim
+was unplugged and plugged in again, both profiles and the header were as sent, and the first one had
+not changed.
+
+Not known: what `configByte` means, and which button each number of an alt key is.
 
 ## The pedals
 

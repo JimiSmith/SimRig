@@ -22,7 +22,6 @@ pub const ROTARY_SWITCH_MODE_RIGHT: Field = Field::new(10);
 pub const ENCODER_PULSE_WIDTH: Field = Field::new(11);
 pub const SHIFTERS_ATTACK_POINT: Field = Field::new(12);
 pub const SHIFTERS_HYSTERESIS: Field = Field::new(13);
-pub const LED_BRIGHTNESS: Field = Field::new(14);
 pub const ROTARY_SWITCH_MODE_CENTER: Field = Field::new(16);
 pub const ALT_KEY_1: Field = Field::new(17);
 pub const ALT_KEY_2: Field = Field::new(18);
@@ -78,11 +77,6 @@ const SETTINGS: &[Setting] = &[
         ANALOG_INPUT_MODE,
         Place::Rim(SteeringWheelParam::AnalogPaddleMode),
         Values::Choice(&[DUAL_CLUTCH, INDEPENDENT_CLUTCHES]),
-    ),
-    standard(
-        LED_BRIGHTNESS,
-        Place::Rim(SteeringWheelParam::LedBrightness),
-        PERCENT,
     ),
     custom(
         MASTER_CLUTCH,
